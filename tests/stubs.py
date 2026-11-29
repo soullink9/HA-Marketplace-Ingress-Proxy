@@ -258,7 +258,22 @@ def callback(func):
 
 
 class ConfigEntryError(Exception):
-    pass
+    def __init__(self, *args, translation_domain=None, translation_key=None, translation_placeholders=None):
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
+
+
+def async_redact_data(data, to_redact):
+    """Home Assistant's redaction: the value of every key in to_redact, at any depth, becomes **REDACTED**."""
+    if isinstance(data, list):
+        return [async_redact_data(item, to_redact) for item in data]
+    if not isinstance(data, dict):
+        return data
+    return {
+        key: "**REDACTED**" if key in to_redact else async_redact_data(value, to_redact) for key, value in data.items()
+    }
 
 
 _module("homeassistant")
@@ -268,6 +283,7 @@ _module("homeassistant.auth", EVENT_USER_REMOVED="user_removed")
 _module("homeassistant.exceptions", ConfigEntryError=ConfigEntryError)
 _module("homeassistant.components")
 _module("homeassistant.components.http", HomeAssistantView=HomeAssistantView, StaticPathConfig=StaticPathConfig)
+_module("homeassistant.components.diagnostics", async_redact_data=async_redact_data)
 
 
 async def async_register_panel(hass, **kwargs):
@@ -365,8 +381,14 @@ class ConfigFlow:
         entry.data = data
         return {"type": "abort", "reason": "reconfigure_successful"}
 
-    def async_show_form(self, step_id, data_schema, errors):
-        return {"type": "form", "step_id": step_id, "data_schema": data_schema, "errors": errors}
+    def async_show_form(self, step_id, data_schema, errors, description_placeholders=None):
+        return {
+            "type": "form",
+            "step_id": step_id,
+            "data_schema": data_schema,
+            "errors": errors,
+            "description_placeholders": description_placeholders,
+        }
 
     def add_suggested_values_to_schema(self, schema, suggested):
         schema.suggested = suggested

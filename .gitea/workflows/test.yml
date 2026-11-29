@@ -1,10 +1,10 @@
-# Runs every check on each push and pull request, on your own Gitea runner: lint, the tests, and building the
-# release zip.
+# Runs every check on each push and pull request, on your own Gitea runner: lint, the tests, the panel's tests, and
+# building the release zip. The steps themselves live in scripts/, shared with GitHub's workflows.
 #
 # It uses no actions: actions/checkout, setup-python and the like are downloaded from GitHub, so a GitHub outage
-# would stop every run. Instead each job runs in a plain image from Docker Hub that already has what it needs,
-# and gets the code from Gitea with git. (Home Assistant's hassfest and the Marketplace's own checks come from
-# GitHub, so they stay in .github/workflows/ and run on the GitHub copy.)
+# would stop every run. Instead the job runs in Python's Debian image from Docker Hub, pinned by digest, and gets the
+# code from Gitea with git. (Home Assistant's hassfest and the Marketplace's own checks come from GitHub, so they stay
+# in .github/workflows/ and run on the GitHub copy.)
 #
 # Gitea only reads .gitea/workflows when it exists, so GitHub's workflows in .github/ never run here.
 name: Test
@@ -14,62 +14,51 @@ on:
     branches: ["**"]
   pull_request:
 
+# Gitea versions without workflow permissions ignore this. Then set the repository's default Actions token to
+# read-only (Settings → Actions), which is all this workflow needs.
+permissions:
+  contents: read
+
 env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
+  GH_TELEMETRY: "false"
+  DO_NOT_TRACK: "1"
+  PUBLIC_REPOSITORY: soullink9/HA-Marketplace-Ingress-Proxy
   # Gitea's address as the job containers can reach it, if that isn't its public address (ROOT_URL): for a runner
   # next to Gitea, e.g. http://gitea-server:3000. Set it once as an Actions variable on your user or organisation.
   GITEA_INTERNAL_URL: ${{ vars.GITEA_INTERNAL_URL }}
 
+# Gitea's runner uses sh inside containers unless told otherwise, and pipefail or [[ ]] then break silently.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  tests:
-    # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older, so that's what the tests run on
+  checks:
+    # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older, so that's what the checks run on
     runs-on: ubuntu-latest
     container:
-      image: python:3.14-trixie
+      image: python:3.14-trixie@sha256:40bc16b613d4d54b03d301542b3123b855b167a66436bfdc91004e46d3a64043 # 3.14-trixie
     steps:
+      # The one step that can't live in scripts/: the scripts aren't here until it has run. The token reaches git
+      # through the environment only, never the command line or .git/config.
       - name: Get the code
         env:
           TOKEN: ${{ secrets.GITEA_TOKEN }}
         run: |
+          set -euo pipefail
           git init -q .
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           repo="${GITEA_INTERNAL_URL:-$GITHUB_SERVER_URL}/$GITHUB_REPOSITORY.git"
           # the exact commit that started the run; its branch or pull request as a fallback
-          git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_SHA" ||
-            git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_REF"
+          git fetch -q --depth 1 "$repo" "$GITHUB_SHA" || git fetch -q --depth 1 "$repo" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-          git log -1 --format='Testing %h %s'
+          git log -1 --format='Checking %h %s'
 
-      - name: Install what the checks need (from PyPI)
-        run: pip install --no-cache-dir ruff
+      - name: Install ruff (pinned by hash) and Node
+        run: scripts/install_tools.sh
 
-      - name: Lint and format (ruff)
-        run: ruff check && ruff format --check
-
-      - name: Tests
-        run: |
-          python3 tests/test_integration.py &&
-            python3 tests/test_release.py
-
-      - name: Build ingress_proxy.zip, and check it installs as custom_components/ingress_proxy/
-        run: python3 scripts/build_package.py
-
-  panel:
-    runs-on: ubuntu-latest
-    container:
-      image: node:26-trixie
-    steps:
-      - name: Get the code
-        env:
-          TOKEN: ${{ secrets.GITEA_TOKEN }}
-        run: |
-          git init -q .
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          repo="${GITEA_INTERNAL_URL:-$GITHUB_SERVER_URL}/$GITHUB_REPOSITORY.git"
-          # the exact commit that started the run; its branch or pull request as a fallback
-          git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_SHA" ||
-            git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_REF"
-          git checkout -q FETCH_HEAD
-          git log -1 --format='Checking the panel scripts of %h %s'
-
-      - name: Panel scripts parse
-        run: for f in custom_components/ingress_proxy/frontend/*.js; do node --check "$f"; done
+      - name: Every check
+        run: scripts/check.sh

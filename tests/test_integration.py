@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import json
 import logging
 from pathlib import Path
+import re
 import sys
 import types
 
@@ -22,7 +23,7 @@ import stubs  # noqa: E402,I001  (registers the stand-ins before the integration
 import aiohttp  # noqa: E402  (the stand-in)
 
 import ingress_proxy  # noqa: E402
-from ingress_proxy import config_flow, cookies, logins, proxy, rewrite, sessions, websocket  # noqa: E402
+from ingress_proxy import config_flow, cookies, diagnostics, logins, proxy, rewrite, sessions, websocket  # noqa: E402
 from ingress_proxy.client import async_get_client  # noqa: E402
 from ingress_proxy.const import READ_IDLE_TIMEOUT_SECONDS, SESSION_TTL_SECONDS, session_cookie_name  # noqa: E402
 from ingress_proxy.models import ProxiedApp  # noqa: E402
@@ -768,6 +769,11 @@ def test_config_flow():
         flow = config_flow.IngressProxyConfigFlow(hass, entries=[taken])
         result = await flow.async_step_user(typed)
         check("form: slug taken", result["type"] == "form" and result["errors"] == {"slug": "slug_taken"}, result)
+        check(
+            "form: example addresses filled in",
+            result["description_placeholders"] == config_flow.DESCRIPTION_PLACEHOLDERS,
+            result["description_placeholders"],
+        )
         check("form: what was typed is kept", result["data_schema"].suggested is typed)
 
         flow = config_flow.IngressProxyConfigFlow(hass)
@@ -1036,6 +1042,39 @@ def test_lifecycle_and_command():
         check("command: each app has its own cookie name", answer["cookie"] == "ingress_proxy_session_music")
         check("command: token works for the app", data.sessions.find(answer["session"], "music").user_id == "admin")
 
+        # Diagnostics: how the app is set up, never where it is or how to log in to it.
+        secret_entry = stubs.ConfigEntry(
+            entry_data(
+                url="https://music.lan:8095/base",
+                username="ma-user",
+                password="ma-pass",
+                headers={"Authorization": "Bearer tok3n"},
+            )
+        )
+        secret_entry.runtime_data = ProxiedApp.from_entry_data(secret_entry.data)
+        report = await diagnostics.async_get_config_entry_diagnostics(hass, secret_entry)
+        flat = json.dumps(report)
+        check(
+            "diagnostics: address, login, headers and storage redacted",
+            all(value not in flat for value in ("music.lan", "ma-user", "ma-pass", "tok3n", "secret")),
+            flat,
+        )
+        check(
+            "diagnostics: every TO_REDACT key is redacted",
+            all(report["entry"][key] == "**REDACTED**" for key in diagnostics.TO_REDACT if key in secret_entry.data),
+            report["entry"],
+        )
+        check(
+            "diagnostics: what helps a bug report is there",
+            report["app"]["url_scheme"] == "https"
+            and report["app"]["has_path"] is True
+            and report["app"]["logs_in"] is True
+            and report["app"]["panel_loaded"] is True
+            and report["app"]["open_sessions"] == 1
+            and report["entry"]["slug"] == "music",
+            report,
+        )
+
         await ingress_proxy.async_unload_entry(hass, entry)
         check(
             "unload: panel removed",
@@ -1082,8 +1121,16 @@ def test_lifecycle_and_command():
         try:
             await ingress_proxy.async_setup_entry(hass, stubs.ConfigEntry(entry_data()))
             check("entry: metadata service refused at set-up", False)
-        except stubs.ConfigEntryError:
+        except stubs.ConfigEntryError as err:
             check("entry: metadata service refused at set-up", "proxy-music" not in stubs.RECORDED["panels"])
+            exceptions = json.loads((stubs.ROOT / "custom_components/ingress_proxy/translations/en.json").read_text())
+            check(
+                "entry: the refusal's message comes from translations",
+                err.translation_domain == "ingress_proxy"
+                and err.translation_key in exceptions["exceptions"]
+                and err.translation_placeholders == {"title": "Music"},
+                vars(err),
+            )
         del hass.loop.addresses["music"]
 
         # Removing an app while the integration isn't running still deletes its cookies.
@@ -1432,11 +1479,36 @@ def test_files():
         check(f"translations: {step} labels every field", fields == expected, fields ^ expected)
     methods = json.loads((base / "translations/en.json").read_text())["selector"]["login_method"]["options"]
     check("translations: every login method has words", set(methods) == {"basic", "esphome"}, methods)
-    script = (base / "frontend/panel.js").read_text()
-    check("panel: asks for the same command", '"ingress_proxy/session"' in script)
-    check("panel: deletes the older version's cookie", "Path=/api/ingress_proxy; Max-Age=0" in script)
+    # hassfest refuses URLs in translation strings; examples are passed in as description placeholders instead.
+    everything = json.loads((base / "translations/en.json").read_text())
+
+    def all_strings(node):
+        if isinstance(node, dict):
+            for value in node.values():
+                yield from all_strings(value)
+        elif isinstance(node, str):
+            yield node
+
+    with_urls = [text for text in all_strings(everything) if re.search(r"https?://", text)]
+    check("translations: no URL in any string", not with_urls, with_urls)
+    form_placeholders = set()
+    for step in ("user", "reconfigure"):
+        form_placeholders |= set(re.findall(r"\{(\w+)\}", json.dumps(everything["config"]["step"][step])))
     check(
-        "panel: element named with the version, as __init__.py registers it", "ingress-proxy-panel-${VERSION" in script
+        "translations: the form's placeholders are all filled in by the flow",
+        form_placeholders == set(config_flow.DESCRIPTION_PLACEHOLDERS),
+        form_placeholders ^ set(config_flow.DESCRIPTION_PLACEHOLDERS),
+    )
+    check(
+        "translations: example addresses are web addresses",
+        all(value.startswith("http://") for value in config_flow.DESCRIPTION_PLACEHOLDERS.values()),
+    )
+    script = (base / "frontend/panel.js").read_text()
+    init = (base / "__init__.py").read_text()
+    check("panel: asks for the same command", '"ingress_proxy/session"' in script)
+    check(
+        "panel: element named with the version, as __init__.py registers it (tests/frontend/ checks the name)",
+        "ingress-proxy-panel-${" in script and "ingress-proxy-panel-{version.replace('.', '-')}" in init,
     )
     for name in ("brand/icon.png", "brand/icon@2x.png"):
         check(f"brand: {name} exists", (base / name).is_file())

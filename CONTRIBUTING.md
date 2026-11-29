@@ -1,91 +1,38 @@
-# Contributing / maintaining
+# Contributing to IPROXY
 
-Thanks for helping out. This file is the map for anyone taking over the code. The standards every change keeps are below; [Development](docs/Development.md) explains how the proxy works.
-
-## Project layout
-
-```
-custom_components/ingress_proxy/
-├── __init__.py       Start-up (proxy, panel script, websocket command, kept cookies) and per-app panels
-├── const.py          DOMAIN, setting names, paths, the session cookie, timeouts
-├── models.py         ProxiedApp (one app's settings) and IngressProxyData (what all apps share)
-├── config_flow.py    The form that adds an app, and Reconfigure; tidies and checks what's typed
-├── websocket.py      ingress_proxy/session: gives the panel a session for one app
-├── sessions.py       The session tokens: made, checked, expired, ended
-├── proxy.py          The proxy view: HTTP streaming and the websocket relay
-├── rewrite.py        What is passed on and how it's rewritten, both ways (no aiohttp, easy to test)
-├── cookies.py        Set-Cookie parsing, the browser rewrite, and the kept-cookie jar
-├── logins.py         Home Assistant's own login to an app: HTTP Basic, or an ESPHome Device Builder token
-├── client.py         The proxy's own HTTP client sessions
-├── frontend/panel.js The sidebar panel: toolbar, session handling, the app's iframe
-├── manifest.json     Integration metadata (bump "version" on every release)
-├── translations/     UI strings for the form (en.json)
-└── brand/            Icons (icon.png 256 px, icon@2x.png 512 px), drawn from docs/images/icon.svg
-tests/
-├── README.md            What each test checks
-├── stubs.py             Stand-ins for Home Assistant (and aiohttp and probatio for test_integration.py)
-├── test_integration.py  Everything that needs only Python: rules, cookies, sessions, form, set-up, the view's decisions
-├── test_live_proxy.py   Real HTTP and websockets through the real view, with a fake app (needs aiohttp)
-└── test_release.py      The release scripts, publishing against a fake Gitea
-scripts/                 The release helpers both release workflows use (see Releasing)
-.gitea/workflows/        Tests and releases on Gitea, the main copy (no GitHub needed)
-.github/workflows/       GitHub's checks (hassfest, the Marketplace's) and its copy of each release
-```
-
-## Where to change what
-
-| To change | Look at |
-| --- | --- |
-| Which headers are passed on or dropped, redirects, the security policy | `rewrite.py` |
-| How the app's cookies are kept or rewritten | `cookies.py` |
-| How Home Assistant logs in to an app (a new login method) | `logins.py`, `LOGIN_METHODS` in `const.py`, the `login_method` options in `translations/en.json` |
-| Who may open an app, how long sessions last | `websocket.py`, `sessions.py`, `const.py` (`SESSION_TTL_SECONDS`) and `RENEW_EVERY_MS` in `panel.js` |
-| A new setting | `const.py`, `models.py` (`ProxiedApp`), `config_flow.py`, `translations/en.json`, [Configuration](docs/Configuration.md) |
-| The toolbar or the error message in the panel | `frontend/panel.js` |
-| The icon | `docs/images/icon.svg`, then render it to `brand/icon.png` (256×256) and `brand/icon@2x.png` (512×512) with a transparent background |
-
-## Conventions
-
-- **Settings are saved flat** in the config entry's data, under the names in `const.py`. The form's Advanced section
-  is only how they're shown. `ProxiedApp.from_entry_data` fills in defaults, so a new setting needs no migration.
-- **Slugs never change.** They're the panel's address, the session cookie's path and the key of the kept cookies.
-- **Check before anything reaches the app.** Keep the session check at the top of `_proxy`.
-- **Rules go in `rewrite.py` or `cookies.py`, not in the view**, so they stay testable without aiohttp.
-- **Depends on nothing outside Home Assistant.** `requirements` in the manifest stays empty.
-- Keep comments and docstrings current; the code is meant to be readable by someone new.
+Thanks for helping out. [Development](docs/Development.md) explains how Ingress Proxy works inside and where to change
+what; this page says how to check, commit and release a change.
 
 ## Checking a change
 
-```
-pip install ruff
+```sh
+python3 -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
 ruff check && ruff format --check
-for f in custom_components/ingress_proxy/frontend/*.js; do node --check "$f"; done
 python3 tests/test_integration.py
 python3 tests/test_release.py
+node --test tests/frontend/*.test.mjs
 python3 scripts/build_package.py
 ```
 
-These need Python 3.14, the Python Home Assistant 2026.11 runs on (the code uses syntax older Pythons don't have), and
-Node 26 (the Node LTS the workflows use) to check the panel script parses. Gitea's runner runs all of these on every push
-(`.gitea/workflows/test.yml`); on GitHub the same checks run plus Home Assistant's `hassfest` and the Marketplace's
-own checks, which come from GitHub and can only run there. `test_release.py` checks the release scripts (any change
-to `scripts/` or the release workflows), and `build_package.py` builds `dist/ingress_proxy.zip` and checks it
-installs. [tests/README.md](tests/README.md) lists what each test checks.
+`scripts/check.sh` runs all of these in one go (after `scripts/install_tools.sh`), and it's exactly what the Gitea and
+GitHub workflows run. They need Python 3.14, the Python Home Assistant 2026.11 runs on (the code uses syntax older
+Pythons don't have), and Node for the panel's tests. Where the system Python is older:
+`uv venv -p 3.14 .venv`, then run the commands with `.venv/bin/python`, and `uvx ruff@0.17.6` for ruff.
 
-`test_integration.py` loads the real integration against stand-ins and
-checks every rewrite rule, the cookie handling, sessions, the setup form, adding and removing apps, the session
-command, and what the proxy view lets through, sends and returns.
+On GitHub, Home Assistant's `hassfest` and the Marketplace's own checks run too; they come from GitHub and can only
+run there. [tests/README.md](tests/README.md) lists what each test checks.
 
-```
+```sh
 pip install aiohttp
 python3 tests/test_live_proxy.py
 ```
 
-Needs aiohttp, the web library Home Assistant runs on, so neither Gitea nor GitHub runs it. It starts a fake app and Home Assistant's web server with the
-real proxy view on 127.0.0.1, and acts as a browser: redirects, kept and passed-on cookies, a 1 MiB upload, gzip
-passing through, streaming, an app breaking off mid-reply, security headers, websockets with subprotocols,
-binary messages and close codes in both directions, and logging in to an app with HTTP Basic and to a fake ESPHome
-Device Builder. Run it after any change to `proxy.py`, `client.py` or `logins.py`.
+`test_live_proxy.py` needs aiohttp, the web library Home Assistant runs on, so neither workflow runs it. It starts a
+fake app and Home Assistant's web server with the real proxy view on 127.0.0.1, and acts as a browser: redirects,
+kept and passed-on cookies, a 1 MiB upload, gzip passing through, streaming, an app breaking off mid-reply, security
+headers, websockets with subprotocols, binary messages and close codes in both directions, and logging in to an app
+with HTTP Basic and to a fake ESPHome Device Builder. Run it after any change to `proxy.py`, `client.py` or
+`logins.py`, and before every release.
 
 Neither test runs a real Home Assistant or a real browser. Try changes on a real installation too, with an app or two
 you use, before releasing.
@@ -95,117 +42,154 @@ you use, before releasing.
 - **Readable over clever.** Write code a newcomer can follow on the first read. Prefer a few plain lines with a named
   variable to a dense one-liner, a nested conditional expression, or a trick that needs a comment to decode.
 - **Comment the why.** Every function and class has a docstring. Comments explain why the code does something
-  non-obvious (a quirk of the device or service, a Home Assistant rule, a deliberate trade-off), not what each line
-  does.
-- **Keep names consistent.** Follow the names already used in the integration: the same words for
-  the same things, Home Assistant's conventions for entities and config entries, `snake_case` for Python names and
-  `camelCase` for JavaScript.
-- **Keep the docs in step.** When you change a function, class or behaviour, update its docstring, its comments and the
-  pages under `docs/` (and the README) that describe it in the same commit.
-- **Keep the tests green.** Every change keeps existing behaviour and passes all of the tests. When you
-  fix a bug, add the situation that caused it to the tests so it stays fixed.
-- **No new dependencies without approval.** Don't add a third-party library (to a `manifest.json`, a
-  `requirements.txt` or CI) without asking in an issue first. This page says what it already depends on and why.
+  non-obvious (a quirk of an app, a Home Assistant rule, a deliberate trade-off), not what each line does.
+- **Keep names consistent.** The same words for the same things, Home Assistant's conventions for config entries,
+  `snake_case` for Python names and `camelCase` for JavaScript.
+- **Keep the docs in step.** README, `docs/`, docstrings, comments and the CHANGELOG change in the same commit as the
+  code they describe.
+- **Keep the tests green.** Every change keeps existing behaviour and passes every check. When you fix a bug, add the
+  situation that caused it to the tests so it stays fixed.
+- **No new dependencies without approval.** `requirements` in the manifest stays empty; nothing new in CI either
+  (tools or actions) without asking in an issue first.
+- **Validate everything from outside**, and keep requests explicit: a timeout on each, no redirects followed by Home
+  Assistant itself, certificates checked unless the user turns it off.
+- **Security trade-offs are written down** in [Development](docs/Development.md#security-trade-offs) when a hardening
+  step is deliberately skipped.
+- **No telemetry, ever**, in the integration, the workflows or any tool they run (see Releasing).
 
 ### Test layout
 
-The tests use these names:
-
 ```
 tests/
-  stubs.py                stand-ins for Home Assistant and the libraries the integration uses
-  test_integration.py     the real integration against the stand-ins and a fake device or service
-  test_<subject>.py       any other checks (test_engine.py, test_blueprint.py, test_live_proxy.py)
-  test_<subject>_soak.py  a long simulation: it takes a length as an argument, and CI runs a short one
-  fake_<service>.py       a fake device or service, when it's too big to live inside the test
-  requirements.txt        what the tests need beyond Python, if they need anything
+  README.md                 table: file and what it checks
+  stubs.py                  stand-ins for Home Assistant and the libraries the integration uses
+  test_integration.py       the real integration against the stand-ins
+  test_live_proxy.py        the real proxy view over real HTTP and websockets (needs aiohttp)
+  test_release.py           the release scripts, version agreement, the workflows and test_no_telemetry()
+  frontend/<module>.test.mjs  node --test tests for the panel's decisions, no npm packages and no browser
 ```
 
-Every `test_*.py` is a plain script, not a pytest suite: run it with `python3` from the repository root, and it
-exits non-zero if any check fails.
+Every `test_*.py` is a plain script, not a pytest suite: run it with `python3` from the repository root, and it exits
+non-zero if any check fails. The panel keeps its decisions in exported functions so `tests/frontend/` can import them
+without a browser; keep the custom element thin. The Python tests move to pytest with
+`pytest-homeassistant-custom-component` once it has a Home Assistant 2026.11 build ([Development](docs/Development.md#testing)).
 
 ### The Marketplace
 
-`hacs.json` at the root is the Marketplace's file: the name it lists and the oldest Home Assistant version the
-integration works with. Keep that version in step with the README's requirements; `test_release.py` checks it.
+`hacs.json` at the root is the Marketplace's file: the name it lists, and the oldest Home Assistant the integration
+works with, Home Assistant 2026.11 or newer. That version is also on the README's and
+[Installation](docs/Installation.md)'s **Needs** lines and here; `test_release.py` fails if they differ.
 
 The Marketplace installs `custom_components/ingress_proxy/` from the release's tag, not the release's zip. Don't set
 `zip_release`: the Marketplace unzips a release asset straight into `custom_components/ingress_proxy/`, so the zip
 (which holds an `ingress_proxy/` folder, for installing by hand) would end up one folder too deep and fail with "no
 usable manifest.json" (1.4.0 did), and the catalog refuses `zip_release` repositories altogether.
 
-Only the latest Home Assistant release is supported. When a new one comes out, raise `homeassistant` in `hacs.json`
-and the README to it, and delete anything kept only for older releases rather than adding fallbacks.
+Users add Ingress Proxy as a custom repository (the README's button does that); it isn't submitted to the
+Marketplace's default list.
+
+### Only the latest Home Assistant
+
+Only the latest Home Assistant release is supported, and there is no code for older ones. When a new release comes
+out, raise `homeassistant` in `hacs.json` and the **Needs** lines to it, take up any new behaviour it offers straight
+away, and delete anything kept only for older releases rather than adding fallbacks.
 
 ## Commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): a type, an optional scope, then a short summary in
-the imperative.
+[Conventional Commits](https://www.conventionalcommits.org/): a type, then a short summary in the imperative, lower
+case. A release commit ends its subject with `, release <version>`. The body is a sentence or two on what changed for
+the user and why, then a `- ` list; wrap near 72 to 80 columns.
 
 ```
-feat: add a diagnostics download
-fix: keep the last value when the service is briefly unreachable
-refactor: split the coordinator's update into steps
-docs: explain the safety settings
-test: cover a reply with a missing field
-chore: update the CI actions
+feat: log in to apps for the user, release 2026.11.29
+
+Home Assistant can now log in to an app itself, so nobody is asked for
+the app's password in the browser:
+- HTTP Basic for most apps
+- the token login of ESPHome Device Builder
 ```
+
+```
+fix: keep the app's cookies under its own path
+docs: explain the Login section
+ci: update the pinned actions
+test: cover a redirect that climbs out of the app
+refactor: split the proxy view's checks into steps
+chore: update ruff
+```
+
+Types: `feat`, `fix`, `ci`, `docs`, `refactor`, `test`, `chore`. A breaking change adds `!` (`feat!: ...`) and a
+`BREAKING CHANGE:` paragraph, and needs the maintainer's approval first. The only trailer used is `Co-authored-by:`
+for a contributor whose work is applied.
 
 ## Releasing
 
-Gitea is the main copy of this repository. It push-mirrors to GitHub, which is the public copy: the Marketplace
-installs from GitHub's releases, so every link in the docs and release notes points there.
+Gitea is the main copy of this repository. It push-mirrors to GitHub, the public copy: the Marketplace installs from
+GitHub, so every link in the docs and release notes points there.
 
-1. Bump `version` in `custom_components/ingress_proxy/manifest.json`. Versions go up together: there is only this
-   one (the panel script takes its version from the manifest, through the `?v=` Home Assistant loads it with).
-2. Add the release to the top of [CHANGELOG.md](CHANGELOG.md), under a heading `## X.Y.Z (date)` (move what's under
-   `## Unreleased` into it).
-3. Run the checks above, `test_live_proxy.py` included.
-4. Commit and push to Gitea, then publish with Gitea's **Release** workflow (`.gitea/workflows/release.yml`),
-   either way:
-   - **Actions → Release → Run workflow**, and enter the version without the `v` (for example `1.2.1`). It
-     creates the tag `v1.2.1` on the commit it releases.
-   - or push a version tag: `git tag v1.2.1 && git push origin v1.2.1`.
+**Versions are dates**, in `manifest.json` only: `YYYY.M.D` without leading zeros (`2026.11.5`, not
+`2026.11.05`), the release date in US Eastern time. A second release on the same day adds a
+fourth number from 2: `2026.11.29.2`, `2026.11.29.3`. That's Home Assistant's own format, and it sorts correctly in
+the Marketplace; a suffix such as `-R2` would sort as a pre-release, below the plain date. There are no
+pre-releases. The changelog keeps the 1.x headings from before the switch.
 
-   The workflow checks the version matches the manifest and `CHANGELOG.md` (`scripts/release_notes.py`), runs every
-   check, builds `ingress_proxy.zip` and checks it installs as `custom_components/ingress_proxy/`
-   (`scripts/build_package.py`), and publishes the release on Gitea with the zip and notes: install steps, then that
-   version's changelog section (`scripts/publish_gitea_release.py`). A version with a suffix (`-beta`) is published
-   as a pre-release. If any check fails, nothing is published. Running it again for the same version updates the
-   release and replaces its zip.
+To cut a release:
 
-5. Gitea's push mirror then sends the commits and the new tag to GitHub, at its next push (every 8 hours). Every push
-   from it starts GitHub's own **Release** workflow (`.github/workflows/release.yml`), which publishes each version
-   tag that has no GitHub release yet: the same checks, then the same files (the builds are repeatable, byte for
-   byte), title and notes, so GitHub's releases match Gitea's. The Marketplace picks it up from GitHub. If GitHub is
-   down, the mirror catches up later; the Gitea release is already done. Don't make releases or tags on GitHub
-   itself: the mirror deletes tags Gitea doesn't have, and GitHub follows Gitea on its own.
+1. Make the change, with its docs and tests.
+2. Set `version` in `custom_components/ingress_proxy/manifest.json` to today's date version.
+3. Add `## <version>` at the top of [CHANGELOG.md](CHANGELOG.md): user-facing bullets first, developer-only changes
+   under `### Repository` (move anything under `## Unreleased` into it). A maintenance-only release opens with
+   "Nothing changes in how IPROXY works."
+4. Run every check above, `test_live_proxy.py` included.
+5. Commit on `main` (`..., release <version>`), and tag it: `git tag -a v<version> -m "IPROXY <version>"`.
+6. Push `main` with the tag, never the tag alone: `git push origin main v<version>`.
 
-GitHub's workflows pin every action to a commit, with the version or branch it was taken from in a comment, so a tag
-or branch that moves can't change what runs. To update one, look up the new commit (`git ls-remote
-https://github.com/hacs/action.git refs/heads/main`, say), replace the hash and the comment, and commit it as
-`chore: update the CI actions`. The release workflow has no permissions by default; only its release job may write.
+A change that touches only documentation (README, `docs/`, this file and the other root `.md` files) is not
+released: commit it as `docs: ...` on `main`, with a bullet under `## Unreleased` → `### Repository` in the changelog
+if it's worth a reader's notice, and no version or tag.
 
-The Gitea workflows use no actions (`actions/checkout` and the like download from GitHub): each job runs in a plain
-image from Docker Hub (`python:3.14-trixie`, and `node:26-trixie` for the panel script) and fetches the code from
-Gitea with git, so testing and releasing keep working when GitHub can't be reached. Only `ruff` comes from PyPI. When
-the runner's jobs can't reach Gitea at its public address (a runner on the same Docker network as Gitea, say), set an
-Actions variable `GITEA_INTERNAL_URL` to the address they can reach (`http://gitea-server:3000`); both workflows and
-the publish script use it.
+What happens after the push:
 
-Keep every tag on Gitea: the push mirror makes GitHub's tags match Gitea's, so a tag missing from Gitea is deleted on
-GitHub, and the GitHub release on it turns into a draft.
+- Gitea's **Release** workflow (`.gitea/workflows/release.yml`) checks the tag is a date version matching the
+  manifest and `CHANGELOG.md` (`scripts/release_notes.py`), runs every check, builds `ingress_proxy.zip` and checks
+  it installs (`scripts/build_package.py`), and publishes the Gitea release with the zip and notes
+  (`scripts/publish_gitea_release.py`). If anything fails, nothing is published; running it again for the same
+  version updates the release. **Actions → Release → Run workflow** with the version does the same without a pushed
+  tag, and creates the tag.
+- Gitea's push mirror sends the commits and the tag to GitHub, when it syncs (on every push, and every 8 hours). Every
+  push from it starts GitHub's **Release** workflow (`.github/workflows/release.yml`), which publishes each version tag
+  that has no GitHub release yet, with the same files (the builds are repeatable, byte for byte), title and notes. The
+  Marketplace picks it up from there.
+- **When a release doesn't appear on GitHub:** check the mirror synced (Gitea: **Settings → Repository → Mirror
+  settings → Synchronize now**), then run GitHub's **Release** workflow by hand (**Actions → Release → Run
+  workflow**); it publishes every missing release. More than three tags arriving at once start no tag workflow on
+  GitHub, which is why it also runs on every push to `main`.
 
-## Known limitations / ideas
+**Keep every tag on Gitea, and never move one.** The mirror makes GitHub's tags match Gitea's, so a tag deleted on
+Gitea is deleted on GitHub and its release turns into a draft. Fix a bad release with a new one. Never create tags or
+releases on GitHub itself.
 
-- Reply bodies aren't rewritten, so apps that link to their files from the root of the address need a base-path
-  setting (see [Configuration](docs/Configuration.md#which-apps-work)).
-- An app's **Login** (username and password) is one login for everyone who can open the panel.
-- Kept cookies ignore their own Path, Domain and expiry dates: a kept cookie is sent until the app deletes it.
+**Pinning.** GitHub's actions are pinned to a full commit, with the version or branch (and date) in a comment; Gitea's
+image is pinned by digest; ruff by version and every wheel's hash in `requirements-ci.txt`. To update one: look up the
+new commit (`git ls-remote https://github.com/<owner>/<repo>.git`), digest (Docker Hub's registry) or hashes
+(`https://pypi.org/pypi/ruff/<version>/json`), read what changed, replace every occurrence (`grep -rn` the old value),
+and ship it as a maintenance release. `actions/checkout` is used only in GitHub's release workflow, which never runs
+on pull requests; the others fetch with plain `git`.
+
+**No telemetry.** Every workflow's `env:` starts with `GH_TELEMETRY: "false"` and `DO_NOT_TRACK: "1"`, and
+`test_release.py` checks it. When adding or updating a tool, action or dependency, check whether it sends telemetry,
+turn it off, and add it to the table in [Privacy](docs/Privacy.md#telemetry).
+
+**Gitea's runner.** The Gitea workflows use no actions, run with bash, and fetch the code with plain `git`, so they
+keep working when GitHub is down. When the runner's jobs can't reach Gitea at its public address, set an Actions
+variable `GITEA_INTERNAL_URL` (`http://gitea-server:3000`, say). If your Gitea ignores workflow `permissions:`, set the
+repository's default Actions token to read-only and give the release job a `RELEASE_TOKEN` secret that can only
+create releases.
 
 ## Reporting bugs
 
-[Open an issue](https://github.com/soullink9/HA-Marketplace-Ingress-Proxy/issues/new/choose) with your Home Assistant version, the integration's
-version, what you did and what you expected.
+[Open an issue](https://github.com/soullink9/HA-Marketplace-Ingress-Proxy/issues/new/choose) with your Home Assistant
+version, the integration's version, what you did and what you expected, and the log (with debug logging on, see
+[Troubleshooting](docs/Troubleshooting.md)). Report a vulnerability privately instead: [SECURITY.md](SECURITY.md).
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).

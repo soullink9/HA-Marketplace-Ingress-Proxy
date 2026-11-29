@@ -74,7 +74,7 @@ Home Assistant couldn't connect to the app: it's stopped, restarting, or its add
 
 The app answered with a redirect that leads out of its own path on Home Assistant's address: to another site, or to
 another part of Home Assistant. The proxy refuses those (see
-[Privacy and Security](Privacy-and-Security.md#proxy-only-apps-you-trust)). Usually the app doesn't know where it
+[Privacy](Privacy.md#proxy-only-apps-you-trust)). Usually the app doesn't know where it
 lives: give it a base path (see the next section), or check it isn't redirecting to its own public address. An app
 whose login goes through another site (an OAuth sign-in page) can't be proxied this way.
 
@@ -115,7 +115,7 @@ Home Assistant was remembering for those apps carry over.
 
 Zigbee2MQTT closes its websocket with code 4401 when its frontend `auth_token` is set and the page didn't send it; the
 page then shows its token prompt. Enter the token there, or set it up once for everyone as described under
-Zigbee2MQTT in [Configuration](Configuration.md#examples). If the page instead keeps reconnecting without ever asking,
+Zigbee2MQTT in [Settings](Settings.md#examples). If the page instead keeps reconnecting without ever asking,
 check the debug log for the websocket's close code.
 
 ## Live updates stop or the app says it's disconnected

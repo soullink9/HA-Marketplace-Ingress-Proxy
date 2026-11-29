@@ -1,22 +1,22 @@
-# Configuration
+# Settings
 
 Each app is set up in the UI (see [Installation](Installation.md)) and changed later with **Reconfigure**. There is
 nothing to add to `configuration.yaml`.
 
-## Settings
+## The form
 
-| Setting | Default | What it does |
+| Option | Default | What it does |
 | --- | --- | --- |
 | Slug | | The app's part of every address: the panel is `/proxy-<slug>` and the app is served at `/api/ingress_proxy/<slug>/`. Lowercase letters, digits and underscores. Fixed once the app is added. |
 | Sidebar title | | The panel's name in the sidebar and its toolbar. |
-| App address | | Where Home Assistant reaches the app: `http://` or `https://`, a host, an optional port and an optional path (`http://zigbee2mqtt:8080`, `https://nas.lan:8443/app`). Any address Home Assistant can reach works, except a cloud metadata service such as `169.254.169.254` ([why](Privacy-and-Security.md#which-addresses-an-app-can-have)). |
+| App address | | Where Home Assistant reaches the app: `http://` or `https://`, a host, an optional port and an optional path (`http://zigbee2mqtt:8080`, `https://nas.lan:8443/app`). Any address Home Assistant can reach works, except a cloud metadata service such as `169.254.169.254` ([why](Privacy.md#which-addresses-an-app-can-have)). |
 | Sidebar icon | `mdi:application` | Any Material Design icon. |
 | Administrators only | on | Only Home Assistant administrators see the panel and get through the proxy. Turn off to let every Home Assistant user open the app. |
-| Remember the app's login in Home Assistant | on | The app's cookies are kept in Home Assistant instead of the browser, for each Home Assistant user separately. Log in to the app once and you're logged in on every device you use. See [Privacy and Security](Privacy-and-Security.md#remembered-logins). |
+| Remember the app's login in Home Assistant | on | The app's cookies are kept in Home Assistant instead of the browser, for each Home Assistant user separately. Log in to the app once and you're logged in on every device you use. See [Privacy and Security](Privacy.md#remembered-logins). |
 
 Under **Advanced**:
 
-| Setting | Default | What it does |
+| Option | Default | What it does |
 | --- | --- | --- |
 | Keep the /api/ingress_proxy/slug path | off | Off: the app is sent requests as if it lived at `/` (`/api/ingress_proxy/music/settings` reaches the app as `/settings`). On: the app gets the full path. Turn on only for an app you've told it lives at `/api/ingress_proxy/<slug>` (a "base URL" or "base path" setting). |
 | Verify the app's SSL certificate | on | Only matters for an `https://` address. Turn off for an app with a self-signed certificate. |
@@ -26,7 +26,7 @@ Under **Advanced**:
 Under **Login**, for an app that asks for a username and password (leave it empty otherwise). **Password** and
 **How to log in** appear once a username is typed:
 
-| Setting | Default | What it does |
+| Option | Default | What it does |
 | --- | --- | --- |
 | Username | none | The app's username. Home Assistant logs in to the app itself, so nobody is asked for the app's password in the browser. Clear it to stop logging in. |
 | Password | none | The app's password. It never reaches the browser, and Reconfigure doesn't show it: leave it empty there to keep the saved one. |

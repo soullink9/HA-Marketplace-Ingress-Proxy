@@ -1,11 +1,46 @@
-# Privacy and Security
+# Privacy
 
-## What leaves your Home Assistant
+Ingress Proxy has no cloud service, no account and no tracking. Nothing goes to the internet unless an app you add
+is on the internet.
 
-Nothing goes to the internet. Home Assistant connects only to the app addresses you entered. There's no analytics,
-update check or third-party service.
+## What is sent where
 
-## Which addresses an app can have
+| Sent to | What is sent | Why | How often |
+| --- | --- | --- | --- |
+| Each app's address, as you entered it | The requests the panel's page makes (path, query, body, websocket messages), with the app's kept cookies, your extra headers, its login, and `X-Ingress-Path` / `X-Forwarded-*` ([Settings](Settings.md#what-the-app-is-told)) | To show the app in its panel | Whenever someone has the app's panel open |
+| The same address | One request for the app's front page, and the login if one is set | To check the address and login when you add or change the app | When you save the form |
+| An ESPHome Device Builder's `/ws` | Its username and password, once | To get the token Home Assistant then sends instead (Login set to **ESPHome Device Builder**) | On the first request after a start, or after the Device Builder refuses the token |
+| Your DNS server | The app's host name | To refuse a name that leads to a cloud metadata service ([below](#which-addresses-an-app-can-have)) | When you save the form, and when the app is set up |
+
+That's everything: no update checks, error reports or analytics. The sidebar panel loads nothing from outside Home
+Assistant (no fonts, scripts or images from other sites).
+
+## Telemetry
+
+None. Ingress Proxy collects nothing and reports nothing, and neither do the tools that check and release it. Every
+workflow sets `GH_TELEMETRY: "false"` and `DO_NOT_TRACK: "1"`, and `tests/test_release.py` fails if one doesn't.
+These were checked:
+
+| Tool | What was done |
+| --- | --- |
+| GitHub CLI (`gh`), used by GitHub's release workflow | Telemetry on by default; switched off with `GH_TELEMETRY` and `DO_NOT_TRACK` |
+| `actions/checkout` on pull requests to a public repository | Sends GitHub a "stale merge" report that can't be switched off; workflows that run on pull requests fetch with plain `git` instead |
+| hassfest, the Marketplace's HACS action, `actions/setup-python`, ruff | No telemetry |
+| Node's test runner, Debian's `nodejs` package (Gitea) | No telemetry |
+| pip, installing ruff from PyPI | Its User-Agent (operating system, Python version) feeds PyPI's public download statistics. That's PyPI's server log, not something the repository can switch off |
+
+## Security
+
+How Ingress Proxy protects your Home Assistant, and the trade-offs it makes on purpose. To report a vulnerability,
+see [SECURITY.md](../SECURITY.md): privately, through GitHub's **Report a vulnerability** button, never in a public
+issue.
+
+Credentials (an app's login, extra headers, browser storage entries) live only in the app's config entry, like any
+integration's. They never appear in the logs, and diagnostics redact them along with the app's address. Certificates
+are checked for `https://` apps unless you turn **Verify the app's SSL certificate** off, and redirects from an app
+are never followed by Home Assistant itself: they're passed to the browser only when they stay inside the app.
+
+### Which addresses an app can have
 
 Any `http://` or `https://` address Home Assistant can reach, including private ones on your network and
 `127.0.0.1` on Home Assistant's own host: showing apps that aren't published to your network is what the proxy is for.
@@ -17,7 +52,7 @@ in a cloud VM can reach them, and they hand out the VM's credentials. The setup 
 whose name looks up to, one of them, and an app whose name later leads to one isn't started. A name's address is only
 checked then, not on every request, so a name whose DNS you don't control could still be pointed at one later.
 
-## Who can open an app
+### Who can open an app
 
 - The panel is only listed for, and the session it needs is only given to, people logged in to Home Assistant, and
   only to administrators unless you turned **Administrators only** off.
@@ -31,7 +66,7 @@ checked then, not on every request, so a name whose DNS you don't control could 
 - The app's own address is never given to the browser. If the app's port isn't published to your network, the proxy
   is the only way in.
 
-## Proxy only apps you trust
+### Proxy only apps you trust
 
 This is the important one. The app is shown **on Home Assistant's own address**. To the browser, its pages are Home
 Assistant's pages, so the app's scripts can do what Home Assistant's own scripts can: read your Home Assistant login
@@ -60,7 +95,7 @@ It also:
   headers, so a browser can't pretend to be somewhere else.
 - never sends the proxy's session cookies to the app.
 
-## Remembered logins
+### Remembered logins
 
 With **Remember the app's login in Home Assistant** on, the app's cookies are kept in Home Assistant, in
 `/config/.storage/ingress_proxy.user_cookies`, and never reach the browser. They're kept **for each Home Assistant
@@ -77,7 +112,7 @@ Before 1.5.0 the kept cookies were shared by everyone who could open the panel. 
 With it off, the browser keeps the app's cookies, limited to the app's own path on Home Assistant's address (a cookie
 for another path is moved under the app's), and every person logs in to the app separately.
 
-## App logins
+### App logins
 
 A username and password under **Login** are saved in the app's config entry, like any integration's credentials
 (`/config/.storage/core.config_entries`). Home Assistant uses them only on its own requests to the app:
@@ -92,7 +127,7 @@ A username and password under **Login** are saved in the app's config entry, lik
 - If the app hangs while Home Assistant logs in to it, requests waiting for that login give up after 20 seconds with
   a 502 instead of queueing.
 
-## Headers and browser storage entries
+### Headers and browser storage entries
 
 Both are saved in the app's config entry, like any integration's credentials.
 
@@ -104,7 +139,7 @@ Both are saved in the app's config entry, like any integration's credentials.
   `selectedTheme`, `selectedLanguage`, `defaultPanel` and the sidebar settings) are refused, so an entry can't
   overwrite your Home Assistant login or settings. The app's own scripts still share that storage, as above.
 
-## Limits
+### Limits
 
 So that one app, or a page that misbehaves, can't tie up Home Assistant:
 
@@ -117,7 +152,7 @@ So that one app, or a page that misbehaves, can't tie up Home Assistant:
 - A reply from the app that sends nothing for 5 minutes is given up on. Streams, live logs and downloads aren't
   otherwise limited in time, as long as something arrives.
 
-## The logs
+### The logs
 
 The proxy logs, at debug level only, the method, app address and status of each request, and when websockets open
 and close. The address is logged without its query string (shown as `?…`), since apps sometimes put tokens there.

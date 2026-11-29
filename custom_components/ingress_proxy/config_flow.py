@@ -59,6 +59,10 @@ LOGIN_KEYS = (CONF_USERNAME, CONF_PASSWORD, CONF_LOGIN_METHOD)
 # The password and how to log in are only shown once a username is typed: with no username the proxy doesn't log in.
 HAS_USERNAME: FieldCondition = {"field": CONF_USERNAME, "operator": ConditionOperator.EXISTS}
 
+# Example addresses shown under the App address field. Home Assistant's checks (hassfest) refuse URLs written into
+# translation strings, so they're passed in as placeholders.
+DESCRIPTION_PLACEHOLDERS = {"example_url": "http://music-assistant:8095", "example_ip_url": "http://192.168.1.20:8095"}
+
 # A header name is a "token" (RFC 9110, section 5.6.2).
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
@@ -257,6 +261,7 @@ class IngressProxyConfigFlow(ConfigFlow, domain=DOMAIN):
                 _schema(include_slug=entry is None, has_login=has_login), suggested
             ),
             errors=errors,
+            description_placeholders=DESCRIPTION_PLACEHOLDERS,
         )
 
     def _tidy(self, user_input: dict[str, Any], entry: ConfigEntry | None) -> tuple[dict[str, Any], dict[str, str]]:

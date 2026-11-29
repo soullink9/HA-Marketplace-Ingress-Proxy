@@ -68,8 +68,8 @@ def test_notes():
     code, out, err = notes_script(f"v{VERSION}")
     notes = (TMP / "notes.md").read_text() if code == 0 else ""
     check(
-        code == 0 and f"title={release_notes.release_title(VERSION)}" in out and "prerelease=false" in out,
-        f"the integration's own version: notes written, title and pre-release given to the workflow ({out.strip()!r} {err.strip()!r})",
+        code == 0 and f"title=V{VERSION}" in out and f"tag=v{VERSION}" in out and "prerelease" not in out,
+        f"the integration's own version: notes written, tag and title given to the workflow ({out.strip()!r} {err.strip()!r})",
     )
     zip_url = f"https://github.com/{REPO}/releases/download/v{VERSION}/{ZIP}"
     check(
@@ -86,35 +86,58 @@ def test_notes():
     )
     check(notes_script(f"V{VERSION}")[0] == 0, "a capital V works too")
 
-    code, _, err = notes_script("v9.9.9")
+    code, _, err = notes_script("v2026.1.1")
     check(code != 0 and "isn't the integration's version" in err, f"another version: refused ({err.strip()})")
 
     copy = repository_copy()
     manifest = copy / "custom_components" / DOMAIN / "manifest.json"
     data = json.loads(manifest.read_text())
-    data["version"] = "9.9.9"
+    data["version"] = "2026.1.1"
     manifest.write_text(json.dumps(data))
-    code, _, err = notes_script("v9.9.9", copy)
+    code, _, err = notes_script("v2026.1.1", copy)
     if release_notes.VERSION_FILES:
         check(code != 0 and "disagree" in err, f"one version changed and not the others: refused ({err.strip()[:90]})")
     else:
         check(
-            code != 0 and "no section for 9.9.9" in err, f"a version with no changelog section: refused ({err.strip()})"
+            code != 0 and "no section for 2026.1.1" in err,
+            f"a version with no changelog section: refused ({err.strip()})",
         )
 
     copy = repository_copy()
     changelog = copy / "CHANGELOG.md"
-    changelog.write_text(changelog.read_text().replace(f"## {VERSION} ", f"## {VERSION}-beta ", 1))
+    changelog.write_text(changelog.read_text().replace(f"## {VERSION}\n", f"## {VERSION}.2\n", 1))
     code, _, err = notes_script(f"v{VERSION}", copy)
     check(
         code != 0 and "no section" in err,
-        f"only a {VERSION}-beta section: {VERSION} isn't taken for it ({err.strip()})",
+        f"only a {VERSION}.2 section: {VERSION} isn't taken for it ({err.strip()})",
     )
 
+    good = ["v2026.11.29", "V2026.11.29", "v2026.1.5", "v2026.12.31", "v2026.11.29.2", "v2026.11.29.10"]
+    bad = [
+        "v1.5.1",  # the old X.Y.Z versions
+        "v2026.01.05",  # leading zeros: Python would read it as 2026.1.5, and the tag would no longer match
+        "v2026.11.29-R2",  # AwesomeVersion sorts a suffix as a pre-release, below the plain date
+        "v2026.11.29-beta",
+        "v2026.11.29.1",  # the first release of a day has no fourth number
+        "v2026.11.29.02",
+        "v2026.13.1",
+        "v2026.11.32",
+        "v2026.11.0",
+        "2026.11.29",
+        "v2026.11.29 ",
+        "v2026.11.29\n",
+        "v2026.11.29/../x",
+        "latest",
+    ]
+    check(all(release_notes.is_version_tag(tag) for tag in good), f"date versions accepted: {', '.join(good)}")
+    accepted = [tag for tag in bad if release_notes.is_version_tag(tag)]
+    check(not accepted, f"anything else refused, whole tag matched: {accepted or 'none accepted'}")
+    code, _, err = notes_script("v1.5.1")
     check(
-        release_notes.release_title("1.3.0-beta") == "V1.3.0 Beta" and release_notes.release_title("1.2.0") == "V1.2.0",
-        "release titles: V1.3.0 Beta, V1.2.0",
+        code != 0 and "isn't a release version" in err,
+        f"an old-style tag: refused before anything else ({err.strip()})",
     )
+    check(release_notes.release_title("2026.11.29.2") == "V2026.11.29.2", "release titles: V2026.11.29.2")
 
 
 # --- build_package.py and check_package.py: what installs as custom_components/<domain>/ ---------------------
@@ -157,6 +180,14 @@ def test_package():
     check(check_package.problems_in(make_zip("cache.zip", leftovers)) != [], "a zip with __pycache__ in it: refused")
     missing = {name: data for name, data in good.items() if name != f"{DOMAIN}/brand/icon.png"}
     check(check_package.problems_in(make_zip("noicon.zip", missing)) != [], "a zip without the icon: refused")
+    wrong_size = dict(good)
+    icon = bytearray(good[f"{DOMAIN}/brand/icon@2x.png"])
+    icon[16:24] = (256).to_bytes(4, "big") * 2
+    wrong_size[f"{DOMAIN}/brand/icon@2x.png"] = bytes(icon)
+    problems = check_package.problems_in(make_zip("small.zip", wrong_size))
+    check(any("must be 512×512" in problem for problem in problems), f"an icon of the wrong size: refused ({problems})")
+    no_licence = {name: data for name, data in good.items() if name != f"{DOMAIN}/LICENSE"}
+    check(check_package.problems_in(make_zip("nolicence.zip", no_licence)) != [], "a zip without the licence: refused")
     unsafe = {**good, f"{DOMAIN}/../evil.py": b""}
     check(check_package.problems_in(make_zip("unsafe.zip", unsafe)) != [], "a path climbing out with ..: refused")
     wrong_domain = dict(good)
@@ -249,17 +280,17 @@ def test_publish():
     notes = (TMP / "notes.md").read_text()
 
     def run_publish(title, extra_env=None, upload=files):
-        command = [sys.executable, str(ROOT / "scripts" / "publish_gitea_release.py"), "v1.9.0", "abc123", title]
-        command += [str(TMP / "notes.md"), "false"] + [str(path) for path in upload]
+        command = [sys.executable, str(ROOT / "scripts" / "publish_gitea_release.py"), "v2026.1.2", "abc123", title]
+        command += [str(TMP / "notes.md")] + [str(path) for path in upload]
         return subprocess.run(command, env={**env, **(extra_env or {})}, capture_output=True, text=True)
 
-    result = run_publish("V1.9.0")
+    result = run_publish("V2026.1.2")
     release = next(iter(FakeGitea.releases.values()), {})
     check(
         result.returncode == 0
-        and release.get("tag_name") == "v1.9.0"
+        and release.get("tag_name") == "v2026.1.2"
         and release.get("target_commitish") == "abc123"
-        and release.get("name") == "V1.9.0"
+        and release.get("name") == "V2026.1.2"
         and release.get("body") == notes
         and release.get("prerelease") is False,
         f"new release: created with its tag on the released commit, title and notes ({result.stdout.strip()!r} {result.stderr.strip()!r})",
@@ -273,32 +304,32 @@ def test_publish():
     check(uploaded.get(ZIP, (None, None, ""))[2] == "application/zip", "the zip is sent as application/zip")
     check(all(auth == "token secret" for _, _, auth in FakeGitea.calls), "every call carries the token")
 
-    result = run_publish("V1.9.0 again")
+    result = run_publish("V2026.1.2 again")
     check(
         result.returncode == 0
         and len(FakeGitea.releases) == 1
-        and release["name"] == "V1.9.0 again"
+        and release["name"] == "V2026.1.2 again"
         and sorted(asset["name"] for asset in release["assets"]) == sorted(path.name for path in files),
         "run again for the same tag: the release is updated and its files replaced, not doubled",
     )
 
-    result = run_publish("V1.9.0", {"RELEASE_TOKEN": "wrong"})
+    result = run_publish("V2026.1.2", {"RELEASE_TOKEN": "wrong"})
     check(
         result.returncode != 0 and "401" in result.stderr,
         f"a token Gitea refuses: stops with Gitea's answer ({result.stderr.strip()[:80]})",
     )
     result = run_publish(
-        "V1.9.0 inside", {"GITHUB_SERVER_URL": "https://gitea.example.invalid", "GITEA_INTERNAL_URL": gitea_url}
+        "V2026.1.2 inside", {"GITHUB_SERVER_URL": "https://gitea.example.invalid", "GITEA_INTERNAL_URL": gitea_url}
     )
     check(
-        result.returncode == 0 and release["name"] == "V1.9.0 inside",
+        result.returncode == 0 and release["name"] == "V2026.1.2 inside",
         "public address unreachable from the runner: GITEA_INTERNAL_URL is used instead",
     )
-    result = run_publish("V1.9.0", {"RELEASE_TOKEN": ""})
+    result = run_publish("V2026.1.2", {"RELEASE_TOKEN": ""})
     check(
         result.returncode != 0 and "RELEASE_TOKEN" in result.stderr, "no token: stops and says which setting is missing"
     )
-    result = run_publish("V1.9.0", upload=[])
+    result = run_publish("V2026.1.2", upload=[])
     check(
         result.returncode != 0 and "Nothing to upload" in result.stderr, "no files named: stops before touching Gitea"
     )
@@ -307,30 +338,28 @@ def test_publish():
 
 # --- plan_github_releases.py: which releases GitHub still needs, after a push from Gitea's mirror ---
 def test_plan():
-    """Missing and draft releases are planned oldest first; "Latest" goes only to the newest plain version."""
+    """Missing and draft releases are planned oldest first, by number; "Latest" goes only to the newest version."""
     plan = plan_github_releases.plan
-    tags = ["v1.0.0", "v1.2.0", "v1.10.0", "v1.3.0-beta", "v1.3.0", "latest", "v1.2", "v1.2.0.1"]
-    releases = [{"tagName": "v1.0.0", "isDraft": False}, {"tagName": "v1.2.0", "isDraft": True}]
+    tags = ["v2026.11.3", "v2026.11.29", "v2026.11.29.10", "v2026.11.29.2", "v2026.12.1", "v1.5.1", "latest"]
+    tags += ["v2026.11.29-R2", "v2026.01.05"]
+    releases = [{"tagName": "v2026.11.3", "isDraft": False}, {"tagName": "v2026.11.29", "isDraft": True}]
     planned, skipped = plan(tags, releases)
     check(
-        [entry["tag"] for entry in planned] == ["v1.2.0", "v1.3.0-beta", "v1.3.0", "v1.10.0"] and not skipped,
-        "every version tag without a published release (a draft counts as missing), oldest first; other tags ignored",
+        [entry["tag"] for entry in planned] == ["v2026.11.29", "v2026.11.29.2", "v2026.11.29.10", "v2026.12.1"]
+        and not skipped,
+        "every version tag without a published release (a draft counts as missing), oldest first by number; "
+        "old 1.x tags and anything else ignored",
     )
-    check([entry["tag"] for entry in planned if entry["latest"]] == ["v1.10.0"], "only the newest version is Latest")
+    check([entry["tag"] for entry in planned if entry["latest"]] == ["v2026.12.1"], "only the newest version is Latest")
     check(
-        plan(["v1.0.0"], [{"tagName": "v1.0.0", "isDraft": False}]) == ([], []),
+        plan(["v2026.11.29"], [{"tagName": "v2026.11.29", "isDraft": False}]) == ([], []),
         "every release published: nothing to do",
     )
-    planned, _ = plan(["v1.1.0", "v1.2.0"], [{"tagName": "v1.2.0", "isDraft": False}])
-    check(planned == [{"tag": "v1.1.0", "latest": False}], "an older version published late isn't made Latest")
-    planned, _ = plan(["v1.2.0", "v1.3.0-beta"], [])
+    planned, _ = plan(["v2026.11.28", "v2026.11.29"], [{"tagName": "v2026.11.29", "isDraft": False}])
+    check(planned == [{"tag": "v2026.11.28", "latest": False}], "an older version published late isn't made Latest")
+    planned, skipped = plan(["v2026.11.1", "v2026.11.2"], [], buildable=lambda tag: tag != "v2026.11.1")
     check(
-        [entry for entry in planned if entry["latest"]] == [{"tag": "v1.2.0", "latest": True}],
-        "a pre-release is never Latest",
-    )
-    planned, skipped = plan(["v0.9.0", "v1.0.0"], [], buildable=lambda tag: tag != "v0.9.0")
-    check(
-        skipped == ["v0.9.0"] and [entry["tag"] for entry in planned] == ["v1.0.0"],
+        skipped == ["v2026.11.1"] and [entry["tag"] for entry in planned] == ["v2026.11.2"],
         "a tag without the scripts is left out",
     )
 
@@ -339,14 +368,14 @@ def test_plan():
     git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "old"], check=True)
-    subprocess.run([*git, "tag", "v0.9.0"], check=True)
+    subprocess.run([*git, "tag", "v2026.1.1"], check=True)
     (repo / "scripts").mkdir()
     (repo / "scripts" / "release_notes.py").write_text("")
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "scripts"], check=True)
-    subprocess.run([*git, "tag", "v1.0.0"], check=True)
-    subprocess.run([*git, "tag", "v1.1.0"], check=True)
-    (repo / "releases.json").write_text(json.dumps([{"tagName": "v1.0.0", "isDraft": False}]))
+    subprocess.run([*git, "tag", "v2026.1.2"], check=True)
+    subprocess.run([*git, "tag", "v2026.1.2.2"], check=True)
+    (repo / "releases.json").write_text(json.dumps([{"tagName": "v2026.1.2", "isDraft": False}]))
     outputs = repo / "outputs.txt"
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "plan_github_releases.py"), "releases.json", str(outputs)],
@@ -355,10 +384,10 @@ def test_plan():
         text=True,
     )
     check(
-        result.returncode == 0 and outputs.read_text() == 'releases=[{"tag": "v1.1.0", "latest": true}]\n',
+        result.returncode == 0 and outputs.read_text() == 'releases=[{"tag": "v2026.1.2.2", "latest": true}]\n',
         f"the script writes the plan to the step's outputs ({result.stderr.strip() or outputs.read_text().strip()})",
     )
-    check("::warning::v0.9.0" in result.stdout, "…and warns, in the run's log, about the tag it can't build")
+    check("::warning::v2026.1.1" in result.stdout, "…and warns, in the run's log, about the tag it can't build")
 
 
 # --- hacs.json: what the Marketplace reads ---------------------------------------------------------------------------
@@ -383,10 +412,90 @@ def test_marketplace():
         f"hacs.json: a minimum Home Assistant ({minimum})",
     )
     release = minimum.rsplit(".", 1)[0]
+    # Every place that names the oldest Home Assistant must agree with hacs.json (README and Installation "Needs"
+    # lines, CONTRIBUTING's Marketplace section; blueprints' min_version too, if the project ever has any).
+    for path in ("README.md", "docs/Installation.md", "CONTRIBUTING.md"):
+        named = set(re.findall(r"Home Assistant (\d{4}\.\d{1,2}) or newer", (ROOT / path).read_text()))
+        check(named == {release}, f"{path} asks for the same Home Assistant as hacs.json ({release}): {named}")
+    for path in (ROOT / "README.md", ROOT / "docs" / "Installation.md"):
+        check(
+            f"**Needs:** Home Assistant {release} or newer" in path.read_text(),
+            f"{path.relative_to(ROOT)} has the Needs line",
+        )
+    blueprints = sorted((ROOT / "blueprints").rglob("*.yaml")) if (ROOT / "blueprints").is_dir() else []
+    for blueprint in blueprints:
+        check(f'min_version: "{minimum}"' in blueprint.read_text(), f"{blueprint.name}: min_version {minimum}")
+
+
+# --- the workflows: no telemetry, bash, Gitea without actions, pinned actions --------------------------------------
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml")) + sorted(
+    (ROOT / ".gitea" / "workflows").glob("*.yml")
+)
+EXPECTED_WORKFLOWS = 5  # .gitea: test, release; .github: ci, validate, release. Change it when adding one.
+
+
+def top_level_block(text, key):
+    """The lines of a top-level YAML mapping (`key:` at column 0), without comments or blank lines."""
+    lines = text.splitlines()
+    try:
+        start = lines.index(f"{key}:")
+    except ValueError:
+        return []
+    block = []
+    for line in lines[start + 1 :]:
+        if line and not line.startswith(" ") and not line.startswith("#"):
+            break
+        if line.strip() and not line.strip().startswith("#"):
+            block.append(line)
+    return block
+
+
+def test_no_telemetry():
+    """Every workflow switches off the telemetry of the tools its jobs run, at the top of its env."""
+    check(len(WORKFLOWS) == EXPECTED_WORKFLOWS, f"{EXPECTED_WORKFLOWS} workflows ({len(WORKFLOWS)} found)")
+    for workflow in WORKFLOWS:
+        env = top_level_block(workflow.read_text(), "env")
+        check(
+            env[:2] == ['  GH_TELEMETRY: "false"', '  DO_NOT_TRACK: "1"'],
+            f"{workflow.parent.parent.name}/{workflow.name}: env starts with GH_TELEMETRY and DO_NOT_TRACK",
+        )
+
+
+def test_workflows():
+    """bash everywhere, no actions on Gitea, pinned actions on GitHub, and no actions/checkout on pull requests."""
+    for workflow in WORKFLOWS:
+        text = workflow.read_text()
+        name = f"{workflow.parent.parent.name}/{workflow.name}"
+        check(top_level_block(text, "defaults") == ["  run:", "    shell: bash"], f"{name}: bash is the default shell")
+        uses = re.findall(r"uses:\s*(\S+)", text)
+        if workflow.parent.parent.name == ".gitea":
+            check(not uses, f"{name}: no actions (they'd be downloaded from GitHub)")
+            check("@sha256:" in text, f"{name}: the image is pinned by digest")
+        else:
+            check(
+                all(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", action) for action in uses),
+                f"{name}: every action pinned to a commit ({', '.join(uses) or 'none'})",
+            )
+        runs_on_pull_requests = re.search(r"^  pull_request", text, re.M) is not None
+        if runs_on_pull_requests:
+            check("actions/checkout@" not in text, f"{name}: runs on pull requests, so no actions/checkout")
+        if "actions/checkout@" in text:
+            check(
+                text.count("persist-credentials: false") == text.count("actions/checkout@"),
+                f"{name}: every checkout drops the token",
+            )
+    requirements = (ROOT / "requirements-ci.txt").read_text()
     check(
-        f"Home Assistant {release} or newer" in (ROOT / "README.md").read_text(),
-        f"README asks for the same Home Assistant as hacs.json ({release})",
+        re.search(r"^ruff==\d+\.\d+\.\d+ \\$", requirements, re.M) is not None
+        and requirements.count("--hash=sha256:") >= 10,
+        "requirements-ci.txt: ruff pinned by version and wheel hashes",
     )
+    for script in sorted((ROOT / "scripts").glob("*.sh")):
+        lines = script.read_text().splitlines()
+        check(
+            lines[0] == "#!/usr/bin/env bash" and "set -euo pipefail" in lines,
+            f"scripts/{script.name}: bash with set -euo pipefail",
+        )
 
 
 if __name__ == "__main__":
@@ -396,6 +505,8 @@ if __name__ == "__main__":
         test_publish()
         test_plan()
         test_marketplace()
+        test_no_telemetry()
+        test_workflows()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print()

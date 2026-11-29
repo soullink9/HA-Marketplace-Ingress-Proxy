@@ -66,6 +66,11 @@ class SessionStore:
         for token in [token for token, session in self._sessions.items() if session.user_id == user_id]:
             del self._sessions[token]
 
+    def count(self, slug: str) -> int:
+        """How many sessions an app has that haven't run out (shown in its diagnostics)."""
+        now = self._clock()
+        return sum(1 for session in self._sessions.values() if session.slug == slug and session.expires > now)
+
     def __len__(self) -> int:
         """How many tokens are held (the tests check old ones are cleaned up)."""
         return len(self._sessions)

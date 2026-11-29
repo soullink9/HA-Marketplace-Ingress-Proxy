@@ -1,14 +1,17 @@
 # Installation
 
+**Needs:** Home Assistant 2026.11 or newer (only the latest release is supported), and apps that Home Assistant can
+reach over HTTP or HTTPS, for example containers on the same Docker network. Ingress Proxy contacts nothing else.
+
 ## From the Marketplace
 
-Open **Settings → Marketplace**, search for **Ingress Proxy** and install it. There's no restart: Home Assistant
-goes straight to adding your first app (step 3 below). Updates then show up under **Settings → Updates**.
+Open **Settings → Marketplace**, search for **Ingress Proxy** and install it. The first install needs no restart:
+Home Assistant goes straight to adding your first app (step 3 below). Updates show up under **Settings → Updates**
+and do need a restart, which Home Assistant offers as a repair.
 
-Ingress Proxy needs Home Assistant 2026.11 or newer, and only the latest release is supported.
-
-If it isn't listed yet, add it from its link instead: this repository's address,
-`https://github.com/soullink9/HA-Marketplace-Ingress-Proxy`. Adding from a link needs Home Assistant to be connected to GitHub.
+If it isn't listed, add it as a custom repository with the **open this repository in the Marketplace** button in the
+[README](../README.md), or from its link: `https://github.com/soullink9/HA-Marketplace-Ingress-Proxy`. Adding from a
+link needs Home Assistant to be connected to GitHub.
 
 To install by hand instead, follow the steps below.
 
@@ -51,8 +54,8 @@ even an error, means the address works.
      `/proxy-music`. It can't be changed later.
    - **Sidebar title** and **Sidebar icon**: how the panel appears in the sidebar.
    - **App address**: from step 2.
-   - **Administrators only** and **Remember the app's login in Home Assistant**: see [Configuration](Configuration.md).
-   - **Advanced**: only needed for some apps; see [Configuration](Configuration.md).
+   - **Administrators only** and **Remember the app's login in Home Assistant**: see [Settings](Settings.md).
+   - **Advanced**: only needed for some apps; see [Settings](Settings.md).
 3. Select **Submit**. Home Assistant checks it can reach the app before saving.
 
 The panel appears in the sidebar straight away. Repeat for each app.

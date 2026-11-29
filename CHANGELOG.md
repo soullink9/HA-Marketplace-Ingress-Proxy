@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026.11.29
+
+Ingress Proxy moves to date versions: this release is 2026.11.29, the day it was made, as Home Assistant numbers
+its own releases. The Marketplace offers it as an update to 1.5.1 like any other.
+
+- **Download diagnostics.** **Settings → Devices & services → Ingress Proxy → the app → ⋮ → Download diagnostics**
+  gives the app's settings for a bug report, with its address, login, extra headers and browser storage entries
+  redacted.
+- The App address field's examples, and the error shown when an app's address leads to a cloud metadata service,
+  now come from the integration's translations, as Home Assistant expects.
+- **Licence:** Ingress Proxy is now under the MIT License (it was GPL-3.0).
+
+### Repository
+
+- Versions are release dates (`YYYY.M.D`, with `.2` for a second release the same day); tags are checked strictly
+  and there are no pre-releases. Release titles are `V<version>`, tag messages `IPROXY <version>`.
+- Every workflow runs with bash, switches off telemetry (`GH_TELEMETRY`, `DO_NOT_TRACK`), and runs the same
+  `scripts/install_tools.sh` and `scripts/check.sh`. Gitea's jobs run in one Python image pinned by digest, take Node
+  from Debian's packages, and hand the token to git through the environment only. GitHub's CI and its hassfest job
+  fetch with plain git instead of `actions/checkout`, and use the runner's Node.
+- ruff is pinned by version and wheel hashes in `requirements-ci.txt`.
+- The panel's logic is tested with Node's own test runner (`tests/frontend/`).
+- `test_release.py` also checks the workflows (no telemetry, bash, no actions on Gitea, pinned actions) and that
+  `hacs.json`, the README, Installation and CONTRIBUTING name the same Home Assistant; the release zip check requires
+  the licence and both brand icons at their sizes.
+- Docs follow one layout: [Settings](docs/Settings.md) (was Configuration) and [Privacy](docs/Privacy.md) (was
+  Privacy and Security, now with a table of everything sent and a Telemetry section), a reworked
+  [Development](docs/Development.md) with the file layout, security trade-offs and quality-scale notes, a new
+  [SECURITY.md](SECURITY.md), and CONTRIBUTING.md rewritten around checking, committing and releasing.
+
 ## 1.5.1 (2026-11-25)
 
 Maintenance: nothing changes in Home Assistant. The integration still depends on nothing outside Home Assistant

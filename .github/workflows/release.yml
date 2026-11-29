@@ -11,6 +11,7 @@
 #      built (the builds are repeatable, byte for byte) and publishes them with the same title and notes.
 # Actions tab → Release → Run workflow does the same straight away, without waiting for the mirror.
 # It never creates a tag: the mirror deletes tags Gitea doesn't have, so a tag made here wouldn't last.
+# It never runs on pull requests, so actions/checkout is fine here (CONTRIBUTING.md, No telemetry).
 name: Release
 
 on:
@@ -22,6 +23,15 @@ on:
 # Nothing by default; each job asks for only what it needs: the plan only reads, and only the release job, which runs
 # no code but the repository's own checks and scripts at the tag, may publish.
 permissions: {}
+
+env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
+  GH_TELEMETRY: "false"
+  DO_NOT_TRACK: "1"
+
+defaults:
+  run:
+    shell: bash
 
 # One run at a time: a mirror push that moves main and brings a tag starts this twice, and the second run then
 # finds the release already published instead of racing the first to create it.
@@ -68,13 +78,10 @@ jobs:
           persist-credentials: false # no job pushes; keep the token out of .git/config
           ref: ${{ matrix.tag }} # the release is built from its tag, as on Gitea
 
-      # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older, so that's what the tests run on
+      # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older, so that's what the checks run on
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
 
       - name: Check the version and take the release notes from CHANGELOG.md
         id: notes
@@ -82,39 +89,17 @@ jobs:
           TAG: ${{ matrix.tag }}
         run: python3 scripts/release_notes.py "$TAG" "$GITHUB_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
-      - name: Install what the checks need
-        run: pip install ruff
-
-      - name: Lint and format (ruff)
-        run: ruff check && ruff format --check
-
-      - name: Run every test
-        run: |
-          python3 tests/test_integration.py
-          python3 tests/test_release.py
-
-      - name: Panel scripts parse
-        run: for f in custom_components/ingress_proxy/frontend/*.js; do node --check "$f"; done
+      - name: Install ruff (pinned by hash)
+        run: scripts/install_tools.sh # Node is the runner's own
 
       # The asset keeps the same name in every release: .../releases/latest/download/ingress_proxy.zip relies on it.
-      - name: Build ingress_proxy.zip, and check it installs as custom_components/ingress_proxy/
-        run: python3 scripts/build_package.py
+      - name: Every check, then build ingress_proxy.zip and check it installs
+        run: scripts/check.sh
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ matrix.tag }}
+          TAG: ${{ steps.notes.outputs.tag }}
           TITLE: ${{ steps.notes.outputs.title }}
-          PRERELEASE: ${{ steps.notes.outputs.prerelease }}
           LATEST: ${{ matrix.latest }}
-        run: |
-          # A draft on this tag is what GitHub leaves when a tag goes missing from Gitea for a while: replace it.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
-            gh release delete "$TAG" --yes
-          fi
-          # "Latest" only for the newest version without a suffix, so publishing an older version after a newer one
-          # doesn't make it the one .../releases/latest/download/ hands out.
-          flags=(--latest="$LATEST")
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          # --verify-tag: publish on the tag Gitea sent, and never create one
-          gh release create "$TAG" dist/* --verify-tag --title "$TITLE" --notes-file notes.md "${flags[@]}"
+        run: scripts/publish_github_release.sh "$TAG" "$TITLE" notes.md "$LATEST"

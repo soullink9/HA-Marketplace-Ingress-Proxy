@@ -6,6 +6,7 @@ network and no login of its own in the browser.
 
 Set-up overview (see docs/Development.md for the full tour):
     config_flow.py   the form that adds an app, and changes it later (Reconfigure)
+    diagnostics.py   what Download diagnostics gives, with addresses and credentials redacted
     models.py        ProxiedApp (one app's settings) and IngressProxyData (shared by all apps)
     websocket.py     the panel asks for a session here
     sessions.py      the session tokens that let a panel's iframe through the proxy
@@ -81,7 +82,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: IngressProxyConfigEntry)
     app = ProxiedApp.from_entry_data(entry.data)
     if await async_reaches_metadata_service(hass, app.url):
         # The setup form refuses these addresses; this catches a name whose address has changed since.
-        raise ConfigEntryError(f"{app.url} leads to a cloud metadata service, which Ingress Proxy doesn't proxy")
+        raise ConfigEntryError(
+            translation_domain=DOMAIN, translation_key="metadata_address", translation_placeholders={"title": app.title}
+        )
     entry.runtime_data = app
     data = hass.data[DATA_KEY]
     data.apps[app.slug] = app

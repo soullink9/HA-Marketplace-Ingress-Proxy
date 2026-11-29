@@ -14,7 +14,7 @@
         },
         "data_description": {
           "slug": "Lowercase letters, digits and underscores. It becomes the panel's address (a slug of music becomes /proxy-music) and can't be changed later.",
-          "url": "Where Home Assistant reaches the app, such as http://music-assistant:8095 or http://192.168.1.20:8095.",
+          "url": "Where Home Assistant reaches the app, such as {example_url} or {example_ip_url}.",
           "require_admin": "Leave on unless every Home Assistant user should be able to open this app.",
           "persist_login": "Log in to the app once and stay logged in on every device. Each Home Assistant user keeps a login of their own."
         },
@@ -61,7 +61,7 @@
           "persist_login": "Remember the app's login in Home Assistant"
         },
         "data_description": {
-          "url": "Where Home Assistant reaches the app, such as http://music-assistant:8095 or http://192.168.1.20:8095.",
+          "url": "Where Home Assistant reaches the app, such as {example_url} or {example_ip_url}.",
           "require_admin": "Leave on unless every Home Assistant user should be able to open this app.",
           "persist_login": "Log in to the app once and stay logged in on every device. Each Home Assistant user keeps a login of their own."
         },
@@ -102,7 +102,7 @@
       "invalid_slug": "Use only lowercase letters, digits and underscores",
       "slug_taken": "Another app already uses this slug",
       "invalid_title": "Enter a title for the sidebar",
-      "invalid_url": "Enter an http:// or https:// address, without a query string",
+      "invalid_url": "Enter a web address (http or https), without a query string",
       "invalid_headers": "Extra request headers must be lines of name: value, with plain header names and no line breaks in the values",
       "invalid_local_storage": "Browser storage entries must be lines of key: value",
       "cannot_connect": "Home Assistant can't reach the app at that address",
@@ -124,6 +124,11 @@
         "basic": "HTTP Basic",
         "esphome": "ESPHome Device Builder"
       }
+    }
+  },
+  "exceptions": {
+    "metadata_address": {
+      "message": "The address of {title} leads to a cloud metadata service, which Ingress Proxy doesn't proxy. Change the app's address with Reconfigure."
     }
   }
 }

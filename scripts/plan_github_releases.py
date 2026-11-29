@@ -5,43 +5,40 @@ Used by .github/workflows/release.yml, after any push from Gitea's mirror:
     python3 scripts/plan_github_releases.py releases.json "$GITHUB_OUTPUT"
 Adds "releases=<JSON list>" to the step's outputs file, one entry per release to publish, oldest version first
 (it writes the file itself, so what it prints, warnings included, still reaches the run's log):
-    [{"tag": "v1.2.1", "latest": false}, {"tag": "v1.3.0", "latest": true}]
+    [{"tag": "v2026.11.29", "latest": false}, {"tag": "v2026.11.29.2", "latest": true}]
 
 Why not just publish when a tag arrives: Gitea pushes to GitHub on a timer, so one push can bring several new
 tags, and GitHub starts no workflow for any of them when more than three arrive at once. Looking at every tag
 on every push catches those, and any release whose run failed or never started, the next time Gitea pushes.
 
-A tag needs a release when it's a version tag (v1.2.3, or v1.3.0-beta) and GitHub has no published release for
-it. A draft counts as missing: GitHub turns a release into a draft when its tag disappears (the mirror deletes
+A tag needs a release when it's a version tag (v2026.11.29, or v2026.11.29.2 for a second release that day; the
+same strict pattern release_notes.py checks) and GitHub has no published release for it. Other tags are ignored,
+including the 1.x.y tags from before the project used date versions, which all have their releases already. A draft counts as missing: GitHub turns a release into a draft when its tag disappears (the mirror deletes
 tags Gitea doesn't have), so a draft on a tag that's back is a release to publish again. Releases GitHub already
 has are never touched.
 
 Tags from before the release scripts existed (no scripts/release_notes.py in them) can't be built the same way,
 so they're left out with a warning; publish those by hand if they need a release.
 
-"Latest" goes to the newest version without a suffix, and only when it's one being published now. GitHub would
+"Latest" goes to the newest version, and only when it's one being published now. GitHub would
 otherwise mark each new release as latest, so publishing an older version after a newer one would make it
 "latest", and .../releases/latest/download/<file> would hand out the older files.
 """
 
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 
-VERSION_TAG = re.compile(r"^[vV](\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+from release_notes import is_version_tag
 
 
 def version_key(tag):
-    """Sort key for a version tag: by number, a suffixed version (1.3.0-beta) before the plain one (1.3.0)."""
-    major, minor, patch, suffix = VERSION_TAG.match(tag).groups()
-    return (int(major), int(minor), int(patch), 0 if suffix else 1, suffix or "")
+    """Sort key for a version tag, number by number: v2026.11.29 < v2026.11.29.2 < v2026.11.29.10 < v2026.11.30.
 
-
-def is_stable(tag):
-    """True for a version without a suffix: 1.2.0 is stable, 1.3.0-beta is a pre-release."""
-    return VERSION_TAG.match(tag).group(4) is None
+    Comparing the text would put 2026.11.29.10 before 2026.11.29.2, and 2026.11.3 after 2026.11.29.
+    """
+    return tuple(int(part) for part in tag[1:].split("."))
 
 
 def plan(tags, releases, buildable=lambda tag: True):
@@ -50,10 +47,9 @@ def plan(tags, releases, buildable=lambda tag: True):
     tags: every tag in the repository. releases: GitHub's releases, as `gh release list --json tagName,isDraft`
     gives them. buildable(tag): whether the tag has the release scripts.
     """
-    versions = sorted((tag for tag in tags if VERSION_TAG.match(tag)), key=version_key)
+    versions = sorted((tag for tag in tags if is_version_tag(tag)), key=version_key)
     published = {release["tagName"] for release in releases if not release.get("isDraft")}
-    stable = [tag for tag in versions if is_stable(tag)]
-    newest_stable = stable[-1] if stable else None
+    newest = versions[-1] if versions else None
 
     to_publish, skipped = [], []
     for tag in versions:
@@ -62,7 +58,7 @@ def plan(tags, releases, buildable=lambda tag: True):
         if not buildable(tag):
             skipped.append(tag)
             continue
-        to_publish.append({"tag": tag, "latest": tag == newest_stable})
+        to_publish.append({"tag": tag, "latest": tag == newest})
     return to_publish, skipped
 
 

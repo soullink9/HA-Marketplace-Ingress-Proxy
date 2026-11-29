@@ -1,10 +1,67 @@
 # Development
 
-How Ingress Proxy works inside. [CONTRIBUTING.md](../CONTRIBUTING.md) has the file map and how to check a change.
+How Ingress Proxy works inside, for maintainers. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to check, commit and
+release a change.
 
 Unlike most integrations, Ingress Proxy has no coordinator and no entities: nothing is polled.
 Each config entry is one app, and what it adds to Home Assistant is a sidebar panel and a route on Home Assistant's
 web server.
+
+## File structure
+
+```
+custom_components/ingress_proxy/
+├── __init__.py       Start-up (proxy, panel script, websocket command, kept cookies) and per-app panels
+├── const.py          DOMAIN, setting names, paths, the session cookie, timeouts
+├── models.py         ProxiedApp (one app's settings) and IngressProxyData (what all apps share)
+├── config_flow.py    The form that adds an app, and Reconfigure; tidies and checks what's typed
+├── websocket.py      ingress_proxy/session: gives the panel a session for one app
+├── sessions.py       The session tokens: made, checked, expired, ended
+├── proxy.py          The proxy view: HTTP streaming and the websocket relay
+├── rewrite.py        What is passed on and how it's rewritten, both ways (no aiohttp, easy to test)
+├── cookies.py        Set-Cookie parsing, the browser rewrite, and the kept-cookie jar
+├── logins.py         Home Assistant's own login to an app: HTTP Basic, or an ESPHome Device Builder token
+├── client.py         The proxy's own HTTP client sessions
+├── frontend/panel.js The sidebar panel: toolbar, session handling, the app's iframe
+├── diagnostics.py    Download diagnostics: the app's settings, address and credentials redacted
+├── manifest.json     Integration metadata, and the one version number
+├── LICENSE           The MIT licence, shipped in the release zip
+├── translations/     UI strings for the form (en.json)
+└── brand/            Icons (icon.png 256 px, icon@2x.png 512 px), drawn from docs/images/icon.svg
+tests/
+├── README.md            What each test checks
+├── stubs.py             Stand-ins for Home Assistant (and aiohttp and probatio for test_integration.py)
+├── test_integration.py  Everything that needs only Python: rules, cookies, sessions, form, set-up, diagnostics, the view
+├── test_live_proxy.py   Real HTTP and websockets through the real view, with a fake app (needs aiohttp)
+├── test_release.py      The release scripts, versions, workflows (no telemetry), against a fake Gitea
+└── frontend/            The panel's decisions, with Node's own test runner (node --test)
+scripts/                 What every workflow runs: the checks, and the release helpers (see below)
+.gitea/workflows/        Tests and releases on Gitea, the main copy (no GitHub needed)
+.github/workflows/       GitHub's checks (hassfest, the Marketplace's) and its copy of each release
+requirements-ci.txt      ruff, pinned by version and hashes
+```
+
+### Where to change what
+
+| To change | Look at |
+| --- | --- |
+| Which headers are passed on or dropped, redirects, the security policy | `rewrite.py` |
+| How the app's cookies are kept or rewritten | `cookies.py` |
+| How Home Assistant logs in to an app (a new login method) | `logins.py`, `LOGIN_METHODS` in `const.py`, the `login_method` options in `translations/en.json` |
+| Who may open an app, how long sessions last | `websocket.py`, `sessions.py`, `const.py` (`SESSION_TTL_SECONDS`) and `RENEW_EVERY_MS` in `panel.js` |
+| A new setting | `const.py`, `models.py` (`ProxiedApp`), `config_flow.py`, `translations/en.json`, [Settings](docs/Settings.md) |
+| The toolbar or the error message in the panel | `frontend/panel.js` |
+| The icon | `images/icon.svg`, then render it to `brand/icon.png` (256×256) and `brand/icon@2x.png` (512×512) with a transparent background |
+
+### Conventions
+
+- **Settings are saved flat** in the config entry's data, under the names in `const.py`. The form's Advanced section
+  is only how they're shown. `ProxiedApp.from_entry_data` fills in defaults, so a new setting needs no migration.
+- **Slugs never change.** They're the panel's address, the session cookie's path and the key of the kept cookies.
+- **Check before anything reaches the app.** Keep the session check at the top of `_proxy`.
+- **Rules go in `rewrite.py` or `cookies.py`, not in the view**, so they stay testable without aiohttp.
+- **Depends on nothing outside Home Assistant.** `requirements` in the manifest stays empty.
+- Keep comments and docstrings current; the code is meant to be readable by someone new.
 
 ## Start-up
 
@@ -140,23 +197,67 @@ than using Home Assistant's shared one:
   and only administrators can set an address. Cloud metadata addresses are the exception, since they hand out the
   host's own credentials.
 
+## Security trade-offs
+
+Hardening steps that were deliberately not taken, because they would break what the integration is for. Don't add them
+without a way around the breakage:
+
+- **Private and loopback addresses aren't blocked.** Showing apps on your own network, or on Home Assistant's host, is
+  the point. Only administrators can set an address; cloud metadata services are the one exception.
+- **The iframe isn't sandboxed without `allow-same-origin`.** Almost every app needs its own origin (storage,
+  cookies, websockets back to itself), so the app shares Home Assistant's origin, and the docs say to proxy only apps
+  you trust ([Privacy](Privacy.md#proxy-only-apps-you-trust)).
+- **Browser storage keys aren't prefixed per app.** The app reads its keys by name. Home Assistant's own keys are
+  refused instead (`RESERVED_LOCAL_STORAGE_KEYS`).
+- **An app's Login is one login for everyone who can open it**: there is one username and password. Remembered
+  cookies, by contrast, are kept per Home Assistant user.
+- **A host name is checked against metadata addresses when the app is saved and set up, not on every request**: that
+  would need a resolver of the proxy's own.
+
+## Home Assistant's quality scale
+
+The quality scale's rules are the checklist for reviews. These don't apply, because the integration has no
+entities, devices or polling, and no account at a service:
+
+- Entities, devices, `DataUpdateCoordinator`, `PARALLEL_UPDATES`, entity translations and icons, and the
+  `async_entity_id_changed` hook: there are none.
+- Reauthentication: an app's login is checked when the form is saved, and is changed with Reconfigure, which also
+  covers a login the app later refuses (the panel shows the app's refusal, and an ESPHome login failure is logged
+  once as a warning).
+- `single_config_entry`: each app is its own entry, set apart by its slug (the unique ID).
+- Repairs: nothing needs the user's action outside the form; an address that now leads to a metadata service stops
+  the entry with a translated error.
+
+## Testing
+
+`tests/test_integration.py` runs the real integration against stand-ins for Home Assistant (`tests/stubs.py`),
+`tests/test_live_proxy.py` runs the real proxy view over real HTTP and websockets, and `tests/frontend/` checks the
+panel's decisions. The aim is pytest with `pytest-homeassistant-custom-component`, a real Home Assistant
+in the test process; the newest one so far (0.13.375) brings in Home Assistant 2026.10.4, which lacks the form
+features this integration needs from 2026.11 (fields shown on condition), so the tests move over once a 2026.11 build
+exists. [CONTRIBUTING.md](../CONTRIBUTING.md#checking-a-change) has the commands.
+
 ## Tests and releases: the files
 
 Gitea is the main copy of this repository; it push-mirrors to GitHub, the public copy people install from.
 
 | File | What it does |
 |---|---|
-| `.gitea/workflows/test.yml` | Runs every check on each push to Gitea (lint, the tests and building the zip, on Python 3.14, and the panel scripts on Node 26), with no actions downloaded from GitHub |
-| `.gitea/workflows/release.yml` | Publishes a release on Gitea (Run workflow button, or a pushed version tag); its tag then reaches GitHub through the push mirror |
-| `.github/workflows/release.yml` | After any push from Gitea's mirror (or from its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |
-| `.github/workflows/ci.yml` | GitHub's checks on every push: lint, the tests and Home Assistant's `hassfest` (which comes from GitHub, so it runs only there) |
-| `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), which its catalog requires; GitHub only, for the same reason |
-| `scripts/release_notes.py` | Shared by both release workflows: checks the version, gives the release's title, writes the notes (install steps with the zip's address on GitHub, then the changelog section) |
+| `.gitea/workflows/test.yml` | Every check on each push to Gitea (`scripts/check.sh`), in Python's Debian image pinned by digest, with no actions downloaded from GitHub |
+| `.gitea/workflows/release.yml` | Publishes a release on Gitea (a pushed version tag, or the Run workflow button); its tag then reaches GitHub through the push mirror |
+| `.github/workflows/ci.yml` | GitHub's checks on every push and pull request: ruff, the tests and the zip (`scripts/check.sh`), and Home Assistant's `hassfest` (GitHub only) |
+| `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), which its catalog requires; GitHub only |
+| `.github/workflows/release.yml` | After any push from Gitea's mirror (or its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |
+| `scripts/install_tools.sh` | Installs ruff from `requirements-ci.txt` (pinned by hash), and Node from Debian's packages when there's none |
+| `scripts/check.sh` | Every check: ruff, the tests, the panel's tests, and building the zip (`lint` or `tests` for half) |
+| `scripts/release_notes.py` | Checks the tag is a date version matching `manifest.json` and `CHANGELOG.md`, gives the release's title, writes the notes (install steps with the zip's address on GitHub, then the changelog section) |
 | `scripts/build_package.py` | Builds `dist/ingress_proxy.zip`, the same bytes every time, and checks it with `check_package.py` |
-| `scripts/check_package.py` | Checks the zip the way it gets installed: one `ingress_proxy/` folder, a manifest for that domain at the repository's version, the icon, exactly the integration's files |
+| `scripts/check_package.py` | Checks the zip the way it gets installed: one `ingress_proxy/` folder, a manifest for that domain at the repository's version, the licence and both brand icons at their sizes, exactly the integration's files |
 | `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads its files, through Gitea's API (standard library only) |
-| `scripts/plan_github_releases.py` | Used by the GitHub release workflow: lists the version tags GitHub has no published release for yet, oldest first, and which one becomes "Latest" (standard library only) |
-| `tests/test_release.py` | Tests all five scripts, publishing against a fake Gitea server |
+| `scripts/plan_github_releases.py` | Lists the version tags GitHub has no published release for yet, oldest first by number, and which one becomes "Latest" (standard library only) |
+| `scripts/publish_github_release.sh` | Publishes one GitHub release with `gh`, on the tag Gitea sent, replacing a leftover draft |
+| `tests/test_release.py` | Tests the scripts (publishing against a fake Gitea), that every place naming the Home Assistant version agrees, and the workflows: no telemetry, bash, no actions on Gitea, pinned actions on GitHub, no `actions/checkout` on pull requests |
+| `requirements-ci.txt` | ruff, pinned by version and every wheel's sha256 |
 
 ## Only the latest Home Assistant
 
@@ -171,3 +272,10 @@ Ingress Proxy supports only the latest Home Assistant release (2026.11 now), and
   the input while hidden.
 - **Shared abort reasons** come from Home Assistant: `reconfigure_successful` isn't in `translations/en.json`, because
   `async_update_reload_and_abort` uses Home Assistant's own wording.
+
+## Known limitations
+
+- Reply bodies aren't rewritten, so apps that link to their files from the root of the address need a base-path
+  setting (see [Settings](Settings.md#which-apps-work)).
+- An app's **Login** (username and password) is one login for everyone who can open the panel.
+- Kept cookies ignore their own Path, Domain and expiry dates: a kept cookie is sent until the app deletes it.
