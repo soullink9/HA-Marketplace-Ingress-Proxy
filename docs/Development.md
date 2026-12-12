@@ -234,7 +234,7 @@ entities, devices or polling, and no account at a service:
 `tests/test_live_proxy.py` runs the real proxy view over real HTTP and websockets, and `tests/frontend/` checks the
 panel's decisions. The aim is pytest with `pytest-homeassistant-custom-component`, a real Home Assistant
 in the test process; the newest one so far (0.13.375) brings in Home Assistant 2026.10.4, which lacks the form
-features this integration needs from 2026.11 (fields shown on condition), so the tests move over once a 2026.11 build
+features this integration needs from 2026.11 (fields shown on condition), so the tests move over once a 2026.12 build
 exists. [CONTRIBUTING.md](../CONTRIBUTING.md#checking-a-change) has the commands.
 
 ## Tests and releases: the files
@@ -261,7 +261,7 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 
 ## Only the latest Home Assistant
 
-Ingress Proxy supports only the latest Home Assistant release (2026.11 now), and carries no code for older ones:
+Ingress Proxy supports only the latest Home Assistant release (2026.12 now), and carries no code for older ones:
 
 - **Python 3.14**, what Home Assistant runs on: annotations are evaluated lazily, so there's no
   `from __future__ import annotations`, and ruff's pyupgrade rules (`UP`) keep the syntax current.

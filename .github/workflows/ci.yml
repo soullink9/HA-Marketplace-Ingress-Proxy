@@ -37,7 +37,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14" # what Home Assistant 2026.11 runs on
+          python-version: "3.14" # what Home Assistant 2026.12 runs on
       - run: scripts/install_tools.sh
       - run: scripts/check.sh lint
 
@@ -61,6 +61,6 @@ jobs:
           git checkout -q FETCH_HEAD
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14" # what Home Assistant 2026.11 runs on; the code uses 3.14-only syntax
+          python-version: "3.14" # what Home Assistant 2026.12 runs on; the code uses 3.14-only syntax
       - run: scripts/install_tools.sh # Node is the runner's own
       - run: scripts/check.sh tests

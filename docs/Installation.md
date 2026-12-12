@@ -1,6 +1,6 @@
 # Installation
 
-**Needs:** Home Assistant 2026.11 or newer (only the latest release is supported), and apps that Home Assistant can
+**Needs:** Home Assistant 2026.12 or newer (only the latest release is supported), and apps that Home Assistant can
 reach over HTTP or HTTPS, for example containers on the same Docker network. Ingress Proxy contacts nothing else.
 
 ## From the Marketplace

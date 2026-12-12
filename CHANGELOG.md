@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.12.12
+
+Security maintenance. Ingress Proxy itself depends on nothing outside Home Assistant, and none of its code was
+affected by the advisories below; this release moves it, and the tools that check and build it, onto the fixed
+versions.
+
+- **Needs Home Assistant 2026.12.2 or newer**, the critical security update that replaces orjson (Trail of Bits'
+  advisory of 2026-12-10: code execution when serializing untrusted data, altered parsing of untrusted JSON). Tested
+  on Home Assistant 2026.12.2. Only the latest release is supported, as before.
+
+### Repository
+
+- Gitea's jobs run in the latest `python:3.14-trixie` image (Python 3.14.11, built 2026-12-08), with the fixes for
+  CVE-2026-16052 (`http.cookies` header injection), CVE-2026-124249 (cookiejar), CVE-2026-115791 (tar/gzip/zipfile
+  command lines), CVE-2026-115559 (IMAP STARTTLS), CVE-2026-107784, CVE-2026-119170 (hashlib FIPS regression) and
+  the bundled libexpat 2.11.0. The integration parses cookies itself and uses none of these modules.
+- ruff 0.17.7 (pinned by its new wheel hashes). No advisories against ruff.
+- GitHub's `actions/checkout` 7.0.1, `actions/setup-python` 7.1.0, `hassfest` and the HACS action were checked and
+  are still the latest; their pins are unchanged.
+
 ## 2026.11.29
 
 Ingress Proxy moves to date versions: this release is 2026.11.29, the day it was made, as Home Assistant numbers

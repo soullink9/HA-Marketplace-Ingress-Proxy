@@ -15,7 +15,7 @@ python3 scripts/build_package.py
 ```
 
 `scripts/check.sh` runs all of these in one go (after `scripts/install_tools.sh`), and it's exactly what the Gitea and
-GitHub workflows run. They need Python 3.14, the Python Home Assistant 2026.11 runs on (the code uses syntax older
+GitHub workflows run. They need Python 3.14, the Python Home Assistant 2026.12 runs on (the code uses syntax older
 Pythons don't have), and Node for the panel's tests. Where the system Python is older:
 `uv venv -p 3.14 .venv`, then run the commands with `.venv/bin/python`, and `uvx ruff@0.17.6` for ruff.
 
@@ -72,12 +72,12 @@ tests/
 Every `test_*.py` is a plain script, not a pytest suite: run it with `python3` from the repository root, and it exits
 non-zero if any check fails. The panel keeps its decisions in exported functions so `tests/frontend/` can import them
 without a browser; keep the custom element thin. The Python tests move to pytest with
-`pytest-homeassistant-custom-component` once it has a Home Assistant 2026.11 build ([Development](docs/Development.md#testing)).
+`pytest-homeassistant-custom-component` once it has a Home Assistant 2026.12 build ([Development](docs/Development.md#testing)).
 
 ### The Marketplace
 
 `hacs.json` at the root is the Marketplace's file: the name it lists, and the oldest Home Assistant the integration
-works with, Home Assistant 2026.11 or newer. That version is also on the README's and
+works with, Home Assistant 2026.12 or newer. That version is also on the README's and
 [Installation](docs/Installation.md)'s **Needs** lines and here; `test_release.py` fails if they differ.
 
 The Marketplace installs `custom_components/ingress_proxy/` from the release's tag, not the release's zip. Don't set

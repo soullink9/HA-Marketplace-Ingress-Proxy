@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false # no job pushes; keep the token out of .git/config
           ref: ${{ matrix.tag }} # the release is built from its tag, as on Gitea
 
-      # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older, so that's what the checks run on
+      # Home Assistant 2026.12 runs on Python 3.14 and supports nothing older, so that's what the checks run on
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"

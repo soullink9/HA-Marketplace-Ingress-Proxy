@@ -37,7 +37,7 @@ why.
 
 ## Install
 
-**Needs:** Home Assistant 2026.11 or newer.
+**Needs:** Home Assistant 2026.12 or newer.
 
 1. **Download.** Install from the Marketplace (**Settings → Marketplace**), or copy
    [`custom_components/ingress_proxy`](custom_components/ingress_proxy) into `/config/custom_components/` and
