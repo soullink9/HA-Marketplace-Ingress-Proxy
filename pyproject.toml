@@ -21,10 +21,48 @@ known-first-party = ["custom_components", "ingress_proxy"]
 combine-as-imports = true
 
 [tool.ruff.lint.per-file-ignores]
-# The tests follow one layout (see CONTRIBUTING.md): stubs.py holds the stand-ins for Home Assistant and libraries,
-# test_*.py are the scripts to run, fake_*.py a fake device or service. The stand-ins mirror Home Assistant's own
-# classes, so they carry no docstrings of their own; the tests favour short, direct code, and import the integration
-# only after the stand-ins are registered (E402).
-"tests/stubs.py" = ["D1", "E402", "E702", "E731", "C408"]
-"tests/test_*.py" = ["D101", "D102", "D103", "D105", "D107", "E402", "E731", "E741", "C408", "SIM102", "SIM105", "SIM113"]
-"tests/fake_*.py" = ["D1", "E402"]
+# The tests (see CONTRIBUTING.md): conftest.py holds the fixtures, common.py what else they share, test_*.py the
+# tests. They favour short, direct code over docstrings on every helper; test_release.py puts scripts/ on the path
+# before importing from it (E402).
+"tests/*.py" = ["D1", "E402", "E731", "E741", "C408", "SIM102", "SIM105", "SIM113", "SIM117"]
+
+# Strict typing, as Home Assistant checks its own Platinum integrations (its mypy.ini, for an integration listed in
+# .strict-typing). The tests use Home Assistant's own types, so it is installed with them (requirements_test.txt).
+[tool.mypy]
+python_version = "3.14"
+files = ["custom_components/ingress_proxy"]
+strict = true
+local_partial_types = true
+strict_bytes = true
+warn_unreachable = true
+enable_error_code = ["deprecated", "explicit-override", "ignore-without-code", "redundant-self", "truthy-bool", "truthy-iterable"]
+
+[[tool.mypy.overrides]]
+module = "homeassistant.*"
+no_implicit_reexport = true
+
+# pytest runs the tests against a real Home Assistant (tests/conftest.py); test_release.py is a plain script that
+# needs nothing but Python, so it runs on its own (scripts/check.sh).
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--ignore=tests/test_release.py", "-p", "no:cacheprovider"]
+# Home Assistant's own warnings (and its libraries') are its to fix; the integration's own fail the tests.
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore:It is recommended to use web.*Key instances:UserWarning",
+    "error::DeprecationWarning:custom_components.*",
+]
+
+# Coverage of the integration by the pytest tests. Home Assistant's quality scale asks for more than 95% overall,
+# and every line of the setup form (scripts/check.sh checks config_flow.py on its own).
+[tool.coverage.run]
+source = ["custom_components/ingress_proxy"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true

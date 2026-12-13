@@ -54,6 +54,7 @@ The other pages here cover everything else:
 | --- | --- |
 | [Installation](docs/Installation.md) | Installing, making the app reachable, adding, changing and removing an app, updating |
 | [Settings](docs/Settings.md) | Every option on the form, what the app is told, which apps work, examples for common apps |
+| [How It Works](docs/How-It-Works.md) | What it does, use cases, how pages reach you and when a panel appears, known limitations |
 | [Troubleshooting](docs/Troubleshooting.md) | Debug logging, blank panels, "no valid session", apps that won't load or log in |
 | [Privacy](docs/Privacy.md) | What is sent where, telemetry (none), who can open what, where logins are kept, what to proxy and what not to |
 | [Development](docs/Development.md) | How it works inside, the file layout, testing and releasing, for maintainers |

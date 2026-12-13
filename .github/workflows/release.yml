@@ -90,7 +90,7 @@ jobs:
         run: python3 scripts/release_notes.py "$TAG" "$GITHUB_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
       - name: Install ruff (pinned by hash)
-        run: scripts/install_tools.sh # Node is the runner's own
+        run: scripts/install_tools.sh # Home Assistant and the test tools; Node is the runner's own
 
       # The asset keeps the same name in every release: .../releases/latest/download/ingress_proxy.zip relies on it.
       - name: Every check, then build ingress_proxy.zip and check it installs

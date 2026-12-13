@@ -2,7 +2,8 @@
 # Every check a change has to pass, the same on Gitea, on GitHub and on your own machine (CONTRIBUTING.md).
 #   scripts/check.sh          everything
 #   scripts/check.sh lint     ruff only (lint and format)
-#   scripts/check.sh tests    the tests, the panel's tests, and building and checking the release zip
+#   scripts/check.sh tests    strict typing, the tests (on a real Home Assistant, with coverage), the release
+#                             scripts' tests, the panel's tests, and building and checking the release zip
 # Home Assistant's hassfest and the Marketplace's checks aren't here: they only run on GitHub (.github/workflows/).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,7 +15,11 @@ if [[ "$part" == "all" || "$part" == "lint" ]]; then
 fi
 
 if [[ "$part" == "all" || "$part" == "tests" ]]; then
-  python3 tests/test_integration.py
+  python3 -m mypy
+  # Coverage as Home Assistant's quality scale asks: over 95% overall (pyproject.toml), every line of the form.
+  python3 -m coverage run -m pytest
+  python3 -m coverage report
+  python3 -m coverage report --fail-under=100 --include="custom_components/ingress_proxy/config_flow.py"
   python3 tests/test_release.py
   node --test tests/frontend/*.test.mjs
   python3 scripts/build_package.py

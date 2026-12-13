@@ -96,8 +96,9 @@ async def async_esphome_login(client: aiohttp.ClientSession, app: ProxiedApp) ->
                     if reply.get("message_id") != ESPHOME_LOGIN_ID:
                         continue  # an event meant for someone else; the Device Builder doesn't send any before login
                     result = reply.get("result")
-                    if isinstance(result, dict) and isinstance(result.get("token"), str):
-                        return result["token"]
+                    token = result.get("token") if isinstance(result, dict) else None
+                    if isinstance(token, str):
+                        return token
                     # The details say why ("Invalid credentials", "Too many failed attempts"), never the password.
                     raise LoginRefused(str(reply.get("details") or reply.get("error_code") or "refused"))
     except aiohttp.WSServerHandshakeError as err:

@@ -8,8 +8,8 @@ is on the internet.
 | Sent to | What is sent | Why | How often |
 | --- | --- | --- | --- |
 | Each app's address, as you entered it | The requests the panel's page makes (path, query, body, websocket messages), with the app's kept cookies, your extra headers, its login, and `X-Ingress-Path` / `X-Forwarded-*` ([Settings](Settings.md#what-the-app-is-told)) | To show the app in its panel | Whenever someone has the app's panel open |
-| The same address | One request for the app's front page, and the login if one is set | To check the address and login when you add or change the app | When you save the form |
-| An ESPHome Device Builder's `/ws` | Its username and password, once | To get the token Home Assistant then sends instead (Login set to **ESPHome Device Builder**) | On the first request after a start, or after the Device Builder refuses the token |
+| The same address | One request for the app's front page, and the login if one is set | To check the address and login before the app's panel appears | When you save the form, and when the app is set up (Home Assistant starting, the app changed, or a retry while it was down) |
+| An ESPHome Device Builder's `/ws` | Its username and password, once | To get the token Home Assistant then sends instead (Login set to **ESPHome Device Builder**) | When the app is set up, or after the Device Builder refuses the token |
 | Your DNS server | The app's host name | To refuse a name that leads to a cloud metadata service ([below](#which-addresses-an-app-can-have)) | When you save the form, and when the app is set up |
 
 That's everything: no update checks, error reports or analytics. The sidebar panel loads nothing from outside Home
@@ -27,7 +27,9 @@ These were checked:
 | `actions/checkout` on pull requests to a public repository | Sends GitHub a "stale merge" report that can't be switched off; workflows that run on pull requests fetch with plain `git` instead |
 | hassfest, the Marketplace's HACS action, `actions/setup-python`, ruff | No telemetry |
 | Node's test runner, Debian's `nodejs` package (Gitea) | No telemetry |
-| pip, installing ruff from PyPI | Its User-Agent (operating system, Python version) feeds PyPI's public download statistics. That's PyPI's server log, not something the repository can switch off |
+| pytest, pytest-asyncio, coverage, mypy | No telemetry |
+| Home Assistant and its frontend, installed for the tests | Only the parts Ingress Proxy needs are started (no analytics, no Marketplace, no cloud), and the tests refuse any connection that leaves the machine: a test that tried would fail |
+| pip, installing ruff and the test tools from PyPI | Its User-Agent (operating system, Python version) feeds PyPI's public download statistics. That's PyPI's server log, not something the repository can switch off |
 
 ## Security
 
@@ -155,6 +157,7 @@ So that one app, or a page that misbehaves, can't tie up Home Assistant:
 ### The logs
 
 The proxy logs, at debug level only, the method, app address and status of each request, and when websockets open
-and close. The address is logged without its query string (shown as `?…`), since apps sometimes put tokens there.
+and close. At info level it logs an app it can't reach, once, by its title and the kind of error (not its address),
+and once more when the app answers again. The address is logged without its query string (shown as `?…`), since apps sometimes put tokens there.
 Headers, cookies, passwords and the content of requests and messages are never logged. A login the app refuses is
 logged as a warning with the app's title and the reason the app gave, never the password.

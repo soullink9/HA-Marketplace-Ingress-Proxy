@@ -35,10 +35,21 @@ sensitive), and **How to log in**: an ESPHome Device Builder needs **ESPHome Dev
 **How to log in** is **ESPHome Device Builder**, but the app at that address isn't one: it's the older dashboard
 built into ESPHome (choose **HTTP Basic**), or the address points at something else.
 
-## "Home Assistant couldn't log in to ..." (502)
+## "Home Assistant couldn't log in to ..." (502), or a notification to log in again
 
-The app worked when it was saved but refuses the login now, usually because its password changed. Enter the new one
-with **Reconfigure**. The log has a warning with the reason the app gave.
+The app worked when it was saved but refuses the login now, usually because its password changed. Home Assistant
+then asks for it again: open the notification, or **Settings → Devices & services → Ingress Proxy**, and enter the
+app's username and password (leave the password empty to try the saved one again, after fixing the login in the app
+itself). To stop logging in, or to change **How to log in**, use **Reconfigure** instead. The log has a warning with
+the reason the app gave.
+
+## An app's panel is missing from the sidebar
+
+Home Assistant only adds the panel once the app answers. If the app was down or still starting when Home Assistant
+started (or when you changed it), the app shows **Failed to set up, will retry** under **Settings → Devices &
+services → Ingress Proxy**, with the reason, and Home Assistant tries again by itself; the panel appears once the
+app answers. A reason of a refused login needs the login again (above). Check the app is running and reachable (see
+"Home Assistant can't reach the app at that address").
 
 ## The app still asks for its login
 
@@ -68,7 +79,8 @@ again.
 ## "Ingress Proxy: ... can't be reached right now" (502)
 
 Home Assistant couldn't connect to the app: it's stopped, restarting, or its address changed. Check the app, then
-**Reconfigure** if the address changed.
+**Reconfigure** if the address changed. The log notes it once ("... can't be reached"), at info level, and again
+when the app answers ("... can be reached again").
 
 ## "Ingress Proxy: ... tried to send the browser outside the app" (502)
 

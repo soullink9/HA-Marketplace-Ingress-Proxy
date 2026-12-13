@@ -96,6 +96,18 @@
             }
           }
         }
+      },
+      "reauth_confirm": {
+        "title": "Log in to {title} again",
+        "description": "{title} refused Home Assistant's login. Enter the app's username and password, as the app expects them now.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The app's username. To stop logging in to the app, use Reconfigure instead.",
+          "password": "The app's password. Leave it empty to try the saved password again, after fixing the login in the app itself."
+        }
       }
     },
     "error": {
@@ -112,7 +124,8 @@
       "missing_password": "Enter the app's password",
       "not_esphome": "No ESPHome Device Builder answered at that address. For the older ESPHome dashboard, choose HTTP Basic.",
       "metadata_address": "This address leads to a cloud metadata service, which holds the credentials of the machine Home Assistant runs on. It can't be proxied.",
-      "reserved_local_storage": "A browser storage entry uses a key that Home Assistant itself uses, such as hassTokens. Use the key the app reads instead."
+      "reserved_local_storage": "A browser storage entry uses a key that Home Assistant itself uses, such as hassTokens. Use the key the app reads instead.",
+      "missing_username": "Enter the app's username"
     },
     "abort": {
       "already_configured": "This app is already added"
@@ -129,6 +142,24 @@
   "exceptions": {
     "metadata_address": {
       "message": "The address of {title} leads to a cloud metadata service, which Ingress Proxy doesn't proxy. Change the app's address with Reconfigure."
+    },
+    "cannot_connect": {
+      "message": "Home Assistant can't reach {title} at its address. It tries again by itself, and the panel comes back once the app answers."
+    },
+    "certificate": {
+      "message": "The SSL certificate of {title} can't be verified. Turn off certificate verification under Advanced with Reconfigure if it is self-signed."
+    },
+    "invalid_auth": {
+      "message": "{title} refused Home Assistant's login. Log in again from the notification, or change the login with Reconfigure."
+    },
+    "not_esphome": {
+      "message": "No ESPHome Device Builder answered at the address of {title}. For the older ESPHome dashboard, choose HTTP Basic with Reconfigure."
+    },
+    "app_not_found": {
+      "message": "There is no app with the slug {slug}. It may have been deleted."
+    },
+    "admin_only": {
+      "message": "Only administrators can open {title}."
     }
   }
 }

@@ -1,0 +1,135 @@
+# Home Assistant's integration quality scale (https://www.home-assistant.io/docs/quality_scale/), Bronze to
+# Platinum: every rule, and how Ingress Proxy meets it. "exempt" rules say why they don't apply. The rules are the
+# list in Home Assistant 2026.12's hassfest; tests/test_files.py checks this file against it, as hassfest does for
+# Home Assistant's own integrations (it skips custom ones).
+#
+# Ingress Proxy has no entities, devices, service actions or polling: each config entry is one app, and what it
+# adds is a sidebar panel and a route on Home Assistant's web server.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: No service actions. The panel's one websocket command is registered once, in async_setup.
+  appropriate-polling:
+    status: exempt
+    comment: Nothing is polled. The proxy passes each request on as the browser makes it.
+  brands: done
+  common-modules:
+    status: exempt
+    comment: No coordinator and no entity platform, so no coordinator.py or entity.py to share.
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: No service actions.
+  docs-conditions:
+    status: exempt
+    comment: Provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: Provides no triggers.
+  entity-event-setup:
+    status: exempt
+    comment: No entities.
+  entity-unique-id:
+    status: exempt
+    comment: No entities.
+  has-entity-name:
+    status: exempt
+    comment: No entities.
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry:
+    status: done
+    comment: The slug is the unique ID; the form says when another app already uses it.
+
+  # Silver
+  action-exceptions:
+    status: exempt
+    comment: No service actions.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: No options flow. Every setting is on the setup form and Reconfigure, documented in docs/Settings.md.
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: No entities. An app that can't be reached gets a 502 page in its panel instead.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: An app the proxy can't reach is logged once at info, and once more when it answers again.
+  parallel-updates:
+    status: exempt
+    comment: No entity platforms.
+  reauthentication-flow:
+    status: done
+    comment: For apps Home Assistant logs in to; started when the app refuses the login at set-up or later.
+  test-coverage: done
+
+  # Gold
+  devices:
+    status: exempt
+    comment: An app is a web page shown in a panel, not a device, and there are no entities to group under one.
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: An app is any web page at any address; nothing announces itself as one to show in a panel.
+  discovery-update-info:
+    status: exempt
+    comment: No discovery.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: done
+    comment: There are no devices; docs/Settings.md says which apps work and why.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: No devices.
+  entity-category:
+    status: exempt
+    comment: No entities.
+  entity-device-class:
+    status: exempt
+    comment: No entities.
+  entity-disabled-by-default:
+    status: exempt
+    comment: No entities.
+  entity-translations:
+    status: exempt
+    comment: No entities.
+  exception-translations: done
+  icon-translations:
+    status: exempt
+    comment: No entities or service actions. Each app's sidebar icon is chosen on the setup form.
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: >-
+      Every problem the user has to fix has its own place already: the setup form and Reconfigure, the reauth flow
+      for a refused login, and a translated set-up error for an address that leads to a cloud metadata service.
+  stale-devices:
+    status: exempt
+    comment: No devices.
+
+  # Platinum
+  async-dependency:
+    status: done
+    comment: No library of its own (requirements is empty); all I/O is asyncio and Home Assistant's aiohttp.
+  inject-websession:
+    status: done
+    comment: >-
+      The proxy's client sessions come from Home Assistant (async_create_clientsession), as their own sessions
+      because they need a cookie jar that keeps nothing and replies left compressed (client.py).
+  strict-typing:
+    status: done
+    comment: mypy --strict with Home Assistant's own settings, in CI (pyproject.toml).

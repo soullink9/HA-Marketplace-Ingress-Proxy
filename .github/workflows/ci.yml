@@ -1,6 +1,6 @@
 # Checks every push and pull request, weekly (to catch Home Assistant changes), and on demand: ruff, Home
-# Assistant's hassfest, and the tests with the release build. The steps are the scripts in scripts/, the same ones
-# Gitea runs (.gitea/workflows/test.yml); only hassfest is GitHub's alone.
+# Assistant's hassfest, strict typing, and the tests (on a real Home Assistant) with the release build. The steps are
+# the scripts in scripts/, the same ones Gitea runs (.gitea/workflows/test.yml); only hassfest is GitHub's alone.
 #
 # This workflow runs on pull requests, so it fetches the code with plain git instead of actions/checkout, which sends
 # GitHub a report on pull requests to public repositories that can't be switched off (CONTRIBUTING.md, No telemetry).
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14" # what Home Assistant 2026.12 runs on
-      - run: scripts/install_tools.sh
+      - run: scripts/install_tools.sh lint
       - run: scripts/check.sh lint
 
   hassfest:
@@ -52,7 +52,7 @@ jobs:
       - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master on 2026-11-25
 
   tests:
-    name: Tests, panel tests, and the release zip
+    name: Typing, tests on Home Assistant, panel tests, and the release zip
     runs-on: ubuntu-latest
     steps:
       - name: Get the code
@@ -62,5 +62,5 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14" # what Home Assistant 2026.12 runs on; the code uses 3.14-only syntax
-      - run: scripts/install_tools.sh # Node is the runner's own
+      - run: scripts/install_tools.sh # Home Assistant and the test tools; Node is the runner's own
       - run: scripts/check.sh tests

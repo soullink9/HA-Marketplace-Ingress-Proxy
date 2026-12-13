@@ -81,6 +81,9 @@ class IngressProxyData:
     sessions: SessionStore = field(default_factory=SessionStore)
     logins: UpstreamLogins = field(default_factory=UpstreamLogins)
     apps: dict[str, ProxiedApp] = field(default_factory=dict)  # by slug; one per loaded config entry
+    # The slugs of apps the proxy couldn't reach on their last request, so that is logged once, not on every request,
+    # and their coming back is logged too.
+    unreachable: set[str] = field(default_factory=set)
 
 
 # Where IngressProxyData is kept in hass.data. The key carries the type, so reading it needs no annotation.

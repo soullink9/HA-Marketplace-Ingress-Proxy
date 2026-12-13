@@ -18,6 +18,7 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/soullink9/HA-Marketplace-Ingress-Proxy/issues",
+  "quality_scale": "platinum",
   "requirements": [],
-  "version": "2026.12.12"
+  "version": "2026.12.13"
 }

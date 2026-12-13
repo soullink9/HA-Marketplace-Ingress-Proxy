@@ -1,0 +1,14 @@
+# What the tests and the type check need, each pinned exactly. Install with:
+#   python3 -m pip install -r requirements_test.txt
+#
+# The tests run on a real Home Assistant 2026.12.2 (tests/conftest.py). The playbook's usual helper,
+# pytest-homeassistant-custom-component, has no build for Home Assistant 2026.12 yet (its newest, 0.13.375, brings
+# 2026.10.4 and fails to load on 2026.12), so Home Assistant and its frontend are pinned here directly, with the
+# pytest plugins the helper would have brought. Raise homeassistant with hacs.json, and home-assistant-frontend to
+# the version that release's frontend/manifest.json asks for.
+homeassistant==2026.12.2
+home-assistant-frontend==20261125.5
+pytest==9.2.0
+pytest-asyncio==1.5.0
+coverage==7.18.0
+mypy==2.4.1

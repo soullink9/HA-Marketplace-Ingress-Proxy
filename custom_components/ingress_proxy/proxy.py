@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 
 from .client import async_get_client
 from .const import (
+    DOMAIN,
     LOGIN_ESPHOME,
     MAX_REQUESTS_PER_APP,
     MAX_WEBSOCKETS_PER_APP,
@@ -138,10 +139,11 @@ class IngressProxyView(HomeAssistantView):
             authorization = await self.data.logins.async_authorization(client, app)
         except UPSTREAM_ERRORS as err:
             _LOGGER.debug("Logging in to %s failed: %r", app.slug, err)
-            return web.Response(status=502, text=f"Ingress Proxy: {app.title} can't be reached right now.")
+            return self._unreachable(app, err)
         except LOGIN_ERRORS as err:
             # logins.py has logged it as a warning, once per try (at most once a minute).
             _LOGGER.debug("Logging in to %s refused: %s", app.slug, err)
+            self._ask_to_log_in_again(app, err)
             return web.Response(
                 status=502,
                 text=f"Ingress Proxy: Home Assistant couldn't log in to {app.title}. "
@@ -172,6 +174,32 @@ class IngressProxyView(HomeAssistantView):
             return session
         return None
 
+    def _unreachable(self, app: ProxiedApp, err: Exception) -> web.Response:
+        """The 502 for an app that can't be reached. That it's down is logged once, not on every request."""
+        if app.slug not in self.data.unreachable:
+            self.data.unreachable.add(app.slug)
+            # Only the kind of error: its text can hold the app's address (the debug log has the details).
+            _LOGGER.info("%s can't be reached (%s)", app.title, type(err).__name__)
+        return web.Response(status=502, text=f"Ingress Proxy: {app.title} can't be reached right now.")
+
+    def _reachable(self, app: ProxiedApp) -> None:
+        """The app answered. If it couldn't be reached before, say once that it's back."""
+        if app.slug in self.data.unreachable:
+            self.data.unreachable.discard(app.slug)
+            _LOGGER.info("%s can be reached again", app.title)
+
+    def _ask_to_log_in_again(self, app: ProxiedApp, err: Exception) -> None:
+        """The app refused Home Assistant's login: ask the user for it again (the reauth flow), like set-up does.
+
+        A Device Builder that isn't one (NotEsphome) needs Reconfigure rather than a new password, so it doesn't.
+        Home Assistant starts at most one reauth flow per entry, however many requests end up here.
+        """
+        if not isinstance(err, LoginRefused):
+            return
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, app.slug)
+        if entry is not None:
+            entry.async_start_reauth(self.hass)
+
     # Home Assistant adds a route for each of these method names the view has, so every method goes to _proxy.
     get = _proxy
     post = _proxy
@@ -196,7 +224,8 @@ class IngressProxyView(HomeAssistantView):
             )
         except UPSTREAM_ERRORS as err:
             _LOGGER.debug("%s %s failed: %r", request.method, for_log(target), err)
-            return web.Response(status=502, text=f"Ingress Proxy: {app.title} can't be reached right now.")
+            return self._unreachable(app, err)
+        self._reachable(app)
 
         async with upstream:
             _LOGGER.debug("%s %s -> %s", request.method, for_log(target), upstream.status)
@@ -267,13 +296,19 @@ class IngressProxyView(HomeAssistantView):
                 upstream, first_message = await self._esphome_logged_in(
                     client, app, target, headers, protocols, upstream
                 )
-        except UPSTREAM_ERRORS as err:
-            # This also covers the app refusing the upgrade (WSServerHandshakeError).
-            _LOGGER.debug("Websocket to %s failed: %r", for_log(target), err)
+        except aiohttp.WSServerHandshakeError as err:
+            # The app answered, but refused the upgrade: it is there, so this isn't the app being down.
+            _LOGGER.debug("Websocket to %s refused: %r", for_log(target), err)
+            self._reachable(app)
             return web.Response(status=502, text=f"Ingress Proxy: {app.title} can't be reached right now.")
+        except UPSTREAM_ERRORS as err:
+            _LOGGER.debug("Websocket to %s failed: %r", for_log(target), err)
+            return self._unreachable(app, err)
         except LOGIN_ERRORS as err:
             _LOGGER.debug("Logging in to %s refused: %s", app.slug, err)
+            self._ask_to_log_in_again(app, err)
             return web.Response(status=502, text=f"Ingress Proxy: Home Assistant couldn't log in to {app.title}.")
+        self._reachable(app)
 
         async with upstream:
             # Offer the browser only the subprotocol the app picked, so both ends agree.
@@ -290,10 +325,16 @@ class IngressProxyView(HomeAssistantView):
             _LOGGER.debug("Websocket open: %s", for_log(target))
             if first_message is not None:
                 await browser.send_str(first_message)
-            await _relay(browser, upstream)
-            _LOGGER.debug(
-                "Websocket closed: %s (browser %s, app %s)", for_log(target), browser.close_code, upstream.close_code
-            )
+            try:
+                await _relay(browser, upstream)
+            finally:
+                # Also when Home Assistant cancels the request, which it does as soon as the browser's side closes.
+                _LOGGER.debug(
+                    "Websocket closed: %s (browser %s, app %s)",
+                    for_log(target),
+                    browser.close_code,
+                    upstream.close_code,
+                )
         return browser
 
     async def _esphome_logged_in(
@@ -349,9 +390,11 @@ async def _relay(browser: web.WebSocketResponse, upstream: aiohttp.ClientWebSock
         for result in results:
             if isinstance(result, Exception):
                 _LOGGER.debug("Websocket relay stopped: %r", result)
-        # Whatever happened, neither side is left open.
-        await browser.close()
-        await upstream.close()
+        # Whatever happened, neither side is left open, and each is told the code the other closed with. A copy
+        # can be cancelled half-way through passing it on: Home Assistant cancels the request as soon as the
+        # browser's connection closes, so this is where a browser's close code reliably reaches the app.
+        await upstream.close(code=close_code_to_send(browser.close_code))
+        await browser.close(code=close_code_to_send(upstream.close_code))
 
 
 async def _pump(

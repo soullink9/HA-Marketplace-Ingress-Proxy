@@ -27,11 +27,25 @@ def ws_session(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     data = hass.data[DATA_KEY]
     app = data.apps.get(msg["slug"])
     if app is None:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "There is no app with this slug")
+        connection.send_error(
+            msg["id"],
+            websocket_api.ERR_NOT_FOUND,
+            "There is no app with this slug",
+            translation_domain=DOMAIN,
+            translation_key="app_not_found",
+            translation_placeholders={"slug": msg["slug"]},
+        )
         return
     user = connection.user
     if app.require_admin and not user.is_admin:
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only administrators can open this app")
+        connection.send_error(
+            msg["id"],
+            websocket_api.ERR_UNAUTHORIZED,
+            "Only administrators can open this app",
+            translation_domain=DOMAIN,
+            translation_key="admin_only",
+            translation_placeholders={"title": app.title},
+        )
         return
     connection.send_result(
         msg["id"],

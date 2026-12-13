@@ -490,6 +490,20 @@ def test_workflows():
         and requirements.count("--hash=sha256:") >= 10,
         "requirements-ci.txt: ruff pinned by version and wheel hashes",
     )
+    pins = [
+        line
+        for line in (ROOT / "requirements_test.txt").read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    check(
+        bool(pins) and all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*", line) for line in pins),
+        f"requirements_test.txt: every test tool pinned exactly ({', '.join(pins)})",
+    )
+    hacs_minimum = json.loads((ROOT / "hacs.json").read_text())["homeassistant"]
+    check(
+        f"homeassistant=={hacs_minimum}" in pins,
+        f"requirements_test.txt: the tests run on the Home Assistant hacs.json asks for ({hacs_minimum})",
+    )
     for script in sorted((ROOT / "scripts").glob("*.sh")):
         lines = script.read_text().splitlines()
         check(

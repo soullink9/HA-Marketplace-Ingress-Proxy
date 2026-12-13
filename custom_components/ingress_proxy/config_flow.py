@@ -2,10 +2,9 @@
 
 from collections.abc import Mapping
 import re
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 
-import aiohttp
 from homeassistant import data_entry_flow
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
@@ -24,9 +23,9 @@ from homeassistant.helpers.selector import (
 )
 import probatio
 
-from .client import async_get_client, async_reaches_metadata_service
+from .check import CannotConnect, CertificateInvalid, async_check_app
+from .client import async_reaches_metadata_service
 from .const import (
-    CHECK_TIMEOUT_SECONDS,
     CONF_HEADERS,
     CONF_ICON,
     CONF_KEEP_PREFIX,
@@ -40,13 +39,11 @@ from .const import (
     DEFAULT_ICON,
     DOMAIN,
     LOGIN_BASIC,
-    LOGIN_ESPHOME,
     LOGIN_METHODS,
     RESERVED_LOCAL_STORAGE_KEYS,
 )
-from .logins import LoginRefused, NotEsphome, async_esphome_login, basic_authorization
+from .logins import LoginRefused, NotEsphome
 from .models import ProxiedApp
-from .rewrite import with_authorization
 
 # The less common settings sit in a collapsed "Advanced" section of the form.
 ADVANCED = "advanced"
@@ -140,8 +137,13 @@ def clean_url(raw: str) -> str | None:
 
 
 def clean_slug(raw: str) -> str | None:
-    """The slug if it is lowercase letters, digits and underscores (Home Assistant's slug rule), otherwise None."""
+    """The slug if it is lowercase letters, digits and underscores (Home Assistant's slug rule), otherwise None.
+
+    An empty slug is refused too: Home Assistant's rule lets it through, but it would leave the panel at /proxy-.
+    """
     slug = raw.strip()
+    if not slug:
+        return None
     try:
         return cv.slug(slug)
     except probatio.Invalid:
@@ -222,6 +224,7 @@ class IngressProxyConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    @override
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Add an app (Settings > Devices & services > Add integration > Ingress Proxy)."""
         return await self._async_form("user", user_input)
@@ -229,6 +232,49 @@ class IngressProxyConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change an app's settings. Everything but the slug can change."""
         return await self._async_form("reconfigure", user_input, self._get_reconfigure_entry())
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """The app refused Home Assistant's login (at set-up, or the proxy's ESPHome login): ask for it again."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the app's username and password, check them with the app, then save them and reload.
+
+        Only the login changes here. Clearing it, or choosing another way of logging in, is done with Reconfigure.
+        A blank password keeps the saved one, for when the app was what needed fixing.
+        """
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            login = {**user_input, CONF_LOGIN_METHOD: entry.data.get(CONF_LOGIN_METHOD)}
+            username, password, _, error = _tidy_login(login, entry)
+            if not username:
+                error = "missing_username"
+            if error is not None:
+                errors["base"] = error
+            else:
+                updates = {CONF_USERNAME: username, CONF_PASSWORD: password}
+                errors = await self._async_check_reachable({**entry.data, **updates})
+                if not errors:
+                    return self.async_update_reload_and_abort(entry, data_updates=updates)
+
+        schema = probatio.Schema(
+            {
+                probatio.Required(CONF_USERNAME): TextSelector(TextSelectorConfig(autocomplete="username")),
+                probatio.Optional(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="current-password")
+                ),
+            }
+        )
+        # The username typed (or saved) is filled in; the password never is, since the form would send it to the
+        # browser.
+        username = (user_input or entry.data).get(CONF_USERNAME) or ""
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=self.add_suggested_values_to_schema(schema, {CONF_USERNAME: username}),
+            errors=errors,
+            description_placeholders={"title": entry.title},
+        )
 
     async def _async_form(
         self, step_id: str, user_input: dict[str, Any] | None, entry: ConfigEntry | None = None
@@ -316,38 +362,15 @@ class IngressProxyConfigFlow(ConfigFlow, domain=DOMAIN):
         return data, errors
 
     async def _async_check_reachable(self, data: dict[str, Any]) -> dict[str, str]:
-        """Ask the app for its front page, then check the login if there is one.
-
-        Any reply at all, even an error page, shows the address works. With a username, a 401 to HTTP Basic means
-        the app refused it, and an ESPHome Device Builder is logged in to for real.
-        """
-        client = async_get_client(self.hass, data[CONF_VERIFY_SSL])
-        uses_basic = bool(data[CONF_USERNAME]) and data[CONF_LOGIN_METHOD] == LOGIN_BASIC
-        uses_esphome = bool(data[CONF_USERNAME]) and data[CONF_LOGIN_METHOD] == LOGIN_ESPHOME
-        authorization = basic_authorization(data[CONF_USERNAME], data[CONF_PASSWORD]) if uses_basic else None
-        headers = with_authorization(list(data[CONF_HEADERS].items()), authorization)
+        """Check Home Assistant can reach the app and log in to it (check.py), as errors for the form."""
         try:
-            async with client.get(
-                data[CONF_URL] + "/",
-                headers=headers,
-                allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(total=CHECK_TIMEOUT_SECONDS),
-            ) as response:
-                status = response.status
-        except aiohttp.ClientConnectorCertificateError:
+            await async_check_app(self.hass, ProxiedApp.from_entry_data(data))
+        except CertificateInvalid:
             return {"base": "certificate"}
-        except aiohttp.ClientError, TimeoutError:
+        except CannotConnect:
             return {"base": "cannot_connect"}
-        if uses_basic and status == 401:
+        except LoginRefused:
             return {"base": "invalid_auth"}
-
-        if uses_esphome:
-            try:
-                await async_esphome_login(client, ProxiedApp.from_entry_data(data))
-            except LoginRefused:
-                return {"base": "invalid_auth"}
-            except NotEsphome:
-                return {"base": "not_esphome"}
-            except aiohttp.ClientError, TimeoutError:
-                return {"base": "cannot_connect"}
+        except NotEsphome:
+            return {"base": "not_esphome"}
         return {}

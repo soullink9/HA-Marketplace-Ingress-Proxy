@@ -14,7 +14,8 @@ custom_components/ingress_proxy/
 ├── __init__.py       Start-up (proxy, panel script, websocket command, kept cookies) and per-app panels
 ├── const.py          DOMAIN, setting names, paths, the session cookie, timeouts
 ├── models.py         ProxiedApp (one app's settings) and IngressProxyData (what all apps share)
-├── config_flow.py    The form that adds an app, and Reconfigure; tidies and checks what's typed
+├── config_flow.py    The form that adds an app, Reconfigure, and reauth; tidies and checks what's typed
+├── check.py          Whether Home Assistant can reach an app and log in to it: for the form, and at set-up
 ├── websocket.py      ingress_proxy/session: gives the panel a session for one app
 ├── sessions.py       The session tokens: made, checked, expired, ended
 ├── proxy.py          The proxy view: HTTP streaming and the websocket relay
@@ -24,21 +25,24 @@ custom_components/ingress_proxy/
 ├── client.py         The proxy's own HTTP client sessions
 ├── frontend/panel.js The sidebar panel: toolbar, session handling, the app's iframe
 ├── diagnostics.py    Download diagnostics: the app's settings, address and credentials redacted
-├── manifest.json     Integration metadata, and the one version number
+├── manifest.json     Integration metadata, the one version number, and the quality scale tier (platinum)
+├── quality_scale.yaml  Every rule of Home Assistant's quality scale, and how it's met or why it doesn't apply
 ├── LICENSE           The MIT licence, shipped in the release zip
 ├── translations/     UI strings for the form (en.json)
 └── brand/            Icons (icon.png 256 px, icon@2x.png 512 px), drawn from docs/images/icon.svg
 tests/
 ├── README.md            What each test checks
-├── stubs.py             Stand-ins for Home Assistant (and aiohttp and probatio for test_integration.py)
-├── test_integration.py  Everything that needs only Python: rules, cookies, sessions, form, set-up, diagnostics, the view
-├── test_live_proxy.py   Real HTTP and websockets through the real view, with a fake app (needs aiohttp)
-├── test_release.py      The release scripts, versions, workflows (no telemetry), against a fake Gitea
+├── conftest.py          Fixtures: a real Home Assistant, users, browsers, fake apps, fake DNS, no network
+├── common.py            What the tests share: saved apps, the browser, a fake ESPHome Device Builder
+├── test_*.py            pytest tests, one per module or subject (tests/README.md has the list)
+├── test_release.py      The release scripts, versions, pinned tools, workflows (no telemetry), against a fake Gitea
 └── frontend/            The panel's decisions, with Node's own test runner (node --test)
 scripts/                 What every workflow runs: the checks, and the release helpers (see below)
 .gitea/workflows/        Tests and releases on Gitea, the main copy (no GitHub needed)
 .github/workflows/       GitHub's checks (hassfest, the Marketplace's) and its copy of each release
 requirements-ci.txt      ruff, pinned by version and hashes
+requirements_test.txt    Home Assistant, its frontend, pytest, pytest-asyncio, coverage and mypy, pinned exactly
+pyproject.toml           Settings for ruff, mypy (strict), pytest and coverage
 ```
 
 ### Where to change what
@@ -78,11 +82,21 @@ Marketplace, with no restart) builds what all apps share and keeps it in `hass.d
 - a listener for Home Assistant's `user_removed` event, which ends that user's sessions and deletes their kept cookies
 - the app logins (`logins.py`): the ESPHome Device Builder tokens, in memory only
 
-`async_setup_entry` (per app) turns the entry's data into a `ProxiedApp`, refuses it if its address leads to a cloud
-metadata service (`client.async_reaches_metadata_service`), adds it to `IngressProxyData.apps`, and registers its
-panel. `async_unload_entry` removes the panel and the app, ends the app's sessions and forgets its
-login token, so Reconfigure
-(which reloads the entry) takes effect at once. `async_remove_entry` deletes the app's kept cookies.
+`async_setup_entry` (per app) turns the entry's data into a `ProxiedApp` and checks it before anything else:
+
+| What's wrong | Raised | What Home Assistant does |
+| --- | --- | --- |
+| The address leads to a cloud metadata service (`client.async_reaches_metadata_service`) | `ConfigEntryError` (`metadata_address`) | Stops; Reconfigure fixes it |
+| The app doesn't answer (`check.async_check_app`: `CannotConnect`) | `ConfigEntryNotReady` (`cannot_connect`) | Retries by itself, waiting longer each time |
+| Its certificate can't be verified (`CertificateInvalid`) | `ConfigEntryNotReady` (`certificate`) | Retries (the certificate may be renewed) |
+| It refuses the login (`LoginRefused`) | `ConfigEntryAuthFailed` (`invalid_auth`) | Starts the reauth flow |
+| It isn't an ESPHome Device Builder after all (`NotEsphome`) | `ConfigEntryError` (`not_esphome`) | Stops; Reconfigure fixes it |
+
+Every message comes from `exceptions` in `translations/en.json`, with the app's title. The check uses the shared
+`UpstreamLogins`, so an ESPHome Device Builder's token from it is kept for the proxy. Then the app goes into
+`IngressProxyData.apps`, and its panel is registered. `async_unload_entry` removes the panel and the app, ends the
+app's sessions and forgets its login token, so Reconfigure and reauth (which reload the entry) take effect at once.
+`async_remove_entry` deletes the app's kept cookies.
 
 ## Opening a panel
 
@@ -216,26 +230,39 @@ without a way around the breakage:
 
 ## Home Assistant's quality scale
 
-The quality scale's rules are the checklist for reviews. These don't apply, because the integration has no
-entities, devices or polling, and no account at a service:
+Ingress Proxy meets the Platinum tier of Home Assistant's
+[integration quality scale](https://www.home-assistant.io/docs/quality_scale/), and says so in `manifest.json`.
+`custom_components/ingress_proxy/quality_scale.yaml` lists every rule as `done`, or `exempt` with the reason, and
+`tests/test_files.py` checks it against the rules of Home Assistant 2026.12 the way hassfest checks Home Assistant's
+own integrations (hassfest skips custom ones). When Home Assistant adds a rule, add it to both.
 
-- Entities, devices, `DataUpdateCoordinator`, `PARALLEL_UPDATES`, entity translations and icons, and the
-  `async_entity_id_changed` hook: there are none.
-- Reauthentication: an app's login is checked when the form is saved, and is changed with Reconfigure, which also
-  covers a login the app later refuses (the panel shows the app's refusal, and an ESPHome login failure is logged
-  once as a warning).
-- `single_config_entry`: each app is its own entry, set apart by its slug (the unique ID).
-- Repairs: nothing needs the user's action outside the form; an address that now leads to a metadata service stops
-  the entry with a translated error.
+Most exemptions come from what the integration is: no entities, devices, service actions or polling, and no
+discovery, since an app is any web page at any address. Where the rules do apply:
+
+- **Test before set-up, reauth, log when unavailable**: see [Start-up](#start-up) for the first two. The proxy view
+  logs an app it can't reach once at info (`IngressProxyData.unreachable`), and once more when it answers; a login
+  an ESPHome Device Builder refuses while the app is loaded starts the reauth flow too (`_ask_to_log_in_again`).
+- **Exception translations**: every exception raised to the user, and the errors of the panel's websocket command,
+  carry a `translation_key` from `translations/en.json`.
+- **Test coverage**: over 95% overall and 100% for `config_flow.py`, checked by `scripts/check.sh`.
+- **Strict typing**: `mypy --strict` with Home Assistant's own settings (`[tool.mypy]` in `pyproject.toml`).
+- **Inject websession**: the proxy's client sessions come from `async_create_clientsession`, as sessions of its own
+  because they need a cookie jar that keeps nothing and replies left compressed ([The HTTP client](#the-http-client)).
+- `single_config_entry` doesn't apply: each app is its own entry, set apart by its slug (the unique ID).
+- Repairs: every problem the user has to fix already has its place (the form, Reconfigure, reauth, and a translated
+  set-up error).
 
 ## Testing
 
-`tests/test_integration.py` runs the real integration against stand-ins for Home Assistant (`tests/stubs.py`),
-`tests/test_live_proxy.py` runs the real proxy view over real HTTP and websockets, and `tests/frontend/` checks the
-panel's decisions. The aim is pytest with `pytest-homeassistant-custom-component`, a real Home Assistant
-in the test process; the newest one so far (0.13.375) brings in Home Assistant 2026.10.4, which lacks the form
-features this integration needs from 2026.11 (fields shown on condition), so the tests move over once a 2026.12 build
-exists. [CONTRIBUTING.md](../CONTRIBUTING.md#checking-a-change) has the commands.
+The tests run on a real Home Assistant, the version `hacs.json` asks for, pinned in `requirements_test.txt`.
+`tests/conftest.py` starts one per test the way Home Assistant starts, but with only `http` and what Ingress Proxy
+depends on, and serves fake apps on 127.0.0.1; a guard fails any test that connects anywhere else. The browser in
+`tests/common.py` asks for a session over Home Assistant's websocket API as `panel.js` does, then loads the app
+through the proxy over real HTTP and websockets. `tests/frontend/` checks the panel's decisions with Node.
+
+`pytest-homeassistant-custom-component`, the usual helper, has no build for Home Assistant 2026.12 (its newest
+brings 2026.10.4 and fails to load on 2026.12, which imports `httpx2` in its place), hence the fixtures of our own.
+[CONTRIBUTING.md](../CONTRIBUTING.md#checking-a-change) has the commands.
 
 ## Tests and releases: the files
 
@@ -248,16 +275,17 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 | `.github/workflows/ci.yml` | GitHub's checks on every push and pull request: ruff, the tests and the zip (`scripts/check.sh`), and Home Assistant's `hassfest` (GitHub only) |
 | `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), which its catalog requires; GitHub only |
 | `.github/workflows/release.yml` | After any push from Gitea's mirror (or its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |
-| `scripts/install_tools.sh` | Installs ruff from `requirements-ci.txt` (pinned by hash), and Node from Debian's packages when there's none |
-| `scripts/check.sh` | Every check: ruff, the tests, the panel's tests, and building the zip (`lint` or `tests` for half) |
+| `scripts/install_tools.sh` | Installs ruff from `requirements-ci.txt` (pinned by hash), the test tools from `requirements_test.txt` (not for `lint`), and Node from Debian's packages when there's none |
+| `scripts/check.sh` | Every check: ruff, mypy, the tests with their coverage, the release scripts' and the panel's tests, and building the zip (`lint` or `tests` for half) |
 | `scripts/release_notes.py` | Checks the tag is a date version matching `manifest.json` and `CHANGELOG.md`, gives the release's title, writes the notes (install steps with the zip's address on GitHub, then the changelog section) |
 | `scripts/build_package.py` | Builds `dist/ingress_proxy.zip`, the same bytes every time, and checks it with `check_package.py` |
 | `scripts/check_package.py` | Checks the zip the way it gets installed: one `ingress_proxy/` folder, a manifest for that domain at the repository's version, the licence and both brand icons at their sizes, exactly the integration's files |
 | `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads its files, through Gitea's API (standard library only) |
 | `scripts/plan_github_releases.py` | Lists the version tags GitHub has no published release for yet, oldest first by number, and which one becomes "Latest" (standard library only) |
 | `scripts/publish_github_release.sh` | Publishes one GitHub release with `gh`, on the tag Gitea sent, replacing a leftover draft |
-| `tests/test_release.py` | Tests the scripts (publishing against a fake Gitea), that every place naming the Home Assistant version agrees, and the workflows: no telemetry, bash, no actions on Gitea, pinned actions on GitHub, no `actions/checkout` on pull requests |
+| `tests/test_release.py` | Tests the scripts (publishing against a fake Gitea), that every place naming the Home Assistant version agrees, that the test tools are pinned (and run the same Home Assistant), and the workflows: no telemetry, bash, no actions on Gitea, pinned actions on GitHub, no `actions/checkout` on pull requests |
 | `requirements-ci.txt` | ruff, pinned by version and every wheel's sha256 |
+| `requirements_test.txt` | What the tests and mypy need, Home Assistant included, each pinned exactly |
 
 ## Only the latest Home Assistant
 
@@ -270,12 +298,11 @@ Ingress Proxy supports only the latest Home Assistant release (2026.12 now), and
 - **Fields shown on condition** in the setup form (`visible=` on `homeassistant.data_entry_flow` markers): the Login
   section's password and login method only appear once a username is typed, and Home Assistant leaves them out of
   the input while hidden.
-- **Shared abort reasons** come from Home Assistant: `reconfigure_successful` isn't in `translations/en.json`, because
-  `async_update_reload_and_abort` uses Home Assistant's own wording.
+- **Shared abort reasons** come from Home Assistant: `reconfigure_successful` and `reauth_successful` aren't in
+  `translations/en.json`, because `async_update_reload_and_abort` uses Home Assistant's own wording.
+- **The tests run on that release too** (`requirements_test.txt`), so they'd fail on code that needs anything newer
+  or older.
 
 ## Known limitations
 
-- Reply bodies aren't rewritten, so apps that link to their files from the root of the address need a base-path
-  setting (see [Settings](Settings.md#which-apps-work)).
-- An app's **Login** (username and password) is one login for everyone who can open the panel.
-- Kept cookies ignore their own Path, Domain and expiry dates: a kept cookie is sent until the app deletes it.
+The user-facing ones are in [How It Works](How-It-Works.md#known-limitations).

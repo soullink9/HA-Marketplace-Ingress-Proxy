@@ -7,8 +7,10 @@ what; this page says how to check, commit and release a change.
 
 ```sh
 python3 -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
+python3 -m pip install -r requirements_test.txt
 ruff check && ruff format --check
-python3 tests/test_integration.py
+python3 -m mypy
+python3 -m coverage run -m pytest && python3 -m coverage report
 python3 tests/test_release.py
 node --test tests/frontend/*.test.mjs
 python3 scripts/build_package.py
@@ -17,25 +19,20 @@ python3 scripts/build_package.py
 `scripts/check.sh` runs all of these in one go (after `scripts/install_tools.sh`), and it's exactly what the Gitea and
 GitHub workflows run. They need Python 3.14, the Python Home Assistant 2026.12 runs on (the code uses syntax older
 Pythons don't have), and Node for the panel's tests. Where the system Python is older:
-`uv venv -p 3.14 .venv`, then run the commands with `.venv/bin/python`, and `uvx ruff@0.17.6` for ruff.
+`uv venv -p 3.14 --seed .venv`, then run the commands with `.venv/bin/python`.
+
+- **mypy** checks the integration's types strictly, with Home Assistant's own settings (`pyproject.toml`), as Home
+  Assistant's quality scale asks of a Platinum integration.
+- **pytest** runs the tests on a real Home Assistant, the version `hacs.json` asks for (`requirements_test.txt`),
+  with fake apps on 127.0.0.1 and no network: real HTTP and websockets through the proxy, Home Assistant's own flows,
+  set-up, reauth and diagnostics. **coverage** then fails the check below 95% overall, or below 100% for
+  `config_flow.py`, as the quality scale asks. `scripts/check.sh` runs that second check too.
 
 On GitHub, Home Assistant's `hassfest` and the Marketplace's own checks run too; they come from GitHub and can only
 run there. [tests/README.md](tests/README.md) lists what each test checks.
 
-```sh
-pip install aiohttp
-python3 tests/test_live_proxy.py
-```
-
-`test_live_proxy.py` needs aiohttp, the web library Home Assistant runs on, so neither workflow runs it. It starts a
-fake app and Home Assistant's web server with the real proxy view on 127.0.0.1, and acts as a browser: redirects,
-kept and passed-on cookies, a 1 MiB upload, gzip passing through, streaming, an app breaking off mid-reply, security
-headers, websockets with subprotocols, binary messages and close codes in both directions, and logging in to an app
-with HTTP Basic and to a fake ESPHome Device Builder. Run it after any change to `proxy.py`, `client.py` or
-`logins.py`, and before every release.
-
-Neither test runs a real Home Assistant or a real browser. Try changes on a real installation too, with an app or two
-you use, before releasing.
+The tests run a real Home Assistant, but not a real browser or your apps. Try changes on a real installation too,
+with an app or two you use, before releasing.
 
 ## Standards for every change
 
@@ -62,17 +59,24 @@ you use, before releasing.
 ```
 tests/
   README.md                 table: file and what it checks
-  stubs.py                  stand-ins for Home Assistant and the libraries the integration uses
-  test_integration.py       the real integration against the stand-ins
-  test_live_proxy.py        the real proxy view over real HTTP and websockets (needs aiohttp)
-  test_release.py           the release scripts, version agreement, the workflows and test_no_telemetry()
+  conftest.py               fixtures: a real Home Assistant, users, browsers, fake apps, fake DNS, no network
+  common.py                 what the tests share: saved apps, the browser, a fake ESPHome Device Builder, check()
+  test_config_flow.py       adding, Reconfigure and reauth, every error path, duplicate slugs
+  test_init.py              start-up, set-up, unload, removal, ConfigEntryNotReady / ConfigEntryAuthFailed / ConfigEntryError
+  test_<module>.py          one per module with rules of its own: proxy, websocket, diagnostics, rewrite, cookies, ...
+  test_files.py             manifest, translations, panel script, icons, quality_scale.yaml
+  test_release.py           the release scripts, version agreement, pinned tools, the workflows and test_no_telemetry()
   frontend/<module>.test.mjs  node --test tests for the panel's decisions, no npm packages and no browser
 ```
 
-Every `test_*.py` is a plain script, not a pytest suite: run it with `python3` from the repository root, and it exits
-non-zero if any check fails. The panel keeps its decisions in exported functions so `tests/frontend/` can import them
-without a browser; keep the custom element thin. The Python tests move to pytest with
-`pytest-homeassistant-custom-component` once it has a Home Assistant 2026.12 build ([Development](docs/Development.md#testing)).
+Set apps up the way Home Assistant does: through the setup form, or `add_entry()` for one saved earlier. Fake apps
+are aiohttp servers on 127.0.0.1 (the `serve` fixture); never reach anything else. Every bug fix adds the situation
+that caused it as a test. The panel keeps its decisions in exported functions so `tests/frontend/` can import them
+without a browser; keep the custom element thin.
+
+`pytest-homeassistant-custom-component`, the usual helper for this, has no build for Home Assistant 2026.12 yet (its
+newest brings 2026.10 and fails to load on 2026.12), so `conftest.py` starts Home Assistant itself and
+`requirements_test.txt` pins Home Assistant directly. Raise it there together with `hacs.json`.
 
 ### The Marketplace
 
@@ -91,8 +95,9 @@ Marketplace's default list.
 ### Only the latest Home Assistant
 
 Only the latest Home Assistant release is supported, and there is no code for older ones. When a new release comes
-out, raise `homeassistant` in `hacs.json` and the **Needs** lines to it, take up any new behaviour it offers straight
-away, and delete anything kept only for older releases rather than adding fallbacks.
+out, raise `homeassistant` in `hacs.json`, the **Needs** lines and `requirements_test.txt` to it (with the
+`home-assistant-frontend` that release asks for), take up any new behaviour it offers straight away, and delete
+anything kept only for older releases rather than adding fallbacks.
 
 ## Commits
 
@@ -140,7 +145,7 @@ To cut a release:
 3. Add `## <version>` at the top of [CHANGELOG.md](CHANGELOG.md): user-facing bullets first, developer-only changes
    under `### Repository` (move anything under `## Unreleased` into it). A maintenance-only release opens with
    "Nothing changes in how IPROXY works."
-4. Run every check above, `test_live_proxy.py` included.
+4. Run every check above (`scripts/check.sh`), and try the release with an app or two you use.
 5. Commit on `main` (`..., release <version>`), and tag it: `git tag -a v<version> -m "IPROXY <version>"`.
 6. Push `main` with the tag, never the tag alone: `git push origin main v<version>`.
 
@@ -170,7 +175,8 @@ Gitea is deleted on GitHub and its release turns into a draft. Fix a bad release
 releases on GitHub itself.
 
 **Pinning.** GitHub's actions are pinned to a full commit, with the version or branch (and date) in a comment; Gitea's
-image is pinned by digest; ruff by version and every wheel's hash in `requirements-ci.txt`. To update one: look up the
+image is pinned by digest; ruff by version and every wheel's hash in `requirements-ci.txt`; the test tools by exact
+version in `requirements_test.txt` (`test_release.py` checks both). To update one: look up the
 new commit (`git ls-remote https://github.com/<owner>/<repo>.git`), digest (Docker Hub's registry) or hashes
 (`https://pypi.org/pypi/ruff/<version>/json`), read what changed, replace every occurrence (`grep -rn` the old value),
 and ship it as a maintenance release. `actions/checkout` is used only in GitHub's release workflow, which never runs

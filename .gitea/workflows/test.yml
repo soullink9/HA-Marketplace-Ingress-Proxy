@@ -1,5 +1,5 @@
-# Runs every check on each push and pull request, on your own Gitea runner: lint, the tests, the panel's tests, and
-# building the release zip. The steps themselves live in scripts/, shared with GitHub's workflows.
+# Runs every check on each push and pull request, on your own Gitea runner: lint, strict typing, the tests (on a real
+# Home Assistant, from requirements_test.txt), the panel's tests, and building the release zip. The steps themselves live in scripts/, shared with GitHub's workflows.
 #
 # It uses no actions: actions/checkout, setup-python and the like are downloaded from GitHub, so a GitHub outage
 # would stop every run. Instead the job runs in Python's Debian image from Docker Hub, pinned by digest, and gets the
@@ -57,7 +57,7 @@ jobs:
           git checkout -q FETCH_HEAD
           git log -1 --format='Checking %h %s'
 
-      - name: Install ruff (pinned by hash) and Node
+      - name: Install ruff (pinned by hash), the test tools (pinned) and Node
         run: scripts/install_tools.sh
 
       - name: Every check

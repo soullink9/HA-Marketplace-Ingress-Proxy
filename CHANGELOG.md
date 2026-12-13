@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026.12.13
+
+Ingress Proxy now meets the Platinum tier of Home Assistant's
+[integration quality scale](https://www.home-assistant.io/docs/quality_scale/), the highest: every rule from Bronze to
+Platinum is met, or doesn't apply, with the reason written down. What that changes for you:
+
+- **A panel only appears once its app answers.** When Home Assistant starts, or an app is added or changed, Home
+  Assistant checks the app first. An app that's down or still starting shows **Failed to set up, will retry** under
+  **Settings → Devices & services → Ingress Proxy** and is retried by itself; its panel appears once it answers.
+- **Log in again when an app refuses the login.** If an app's password changes, Home Assistant asks for the new one
+  with a notification, instead of the panel showing an error until you find **Reconfigure**. For an ESPHome Device
+  Builder this also happens when it refuses Home Assistant's login later on.
+- **An app that stops answering is logged**, once, at info level, and once more when it's back, instead of only in
+  the debug log.
+- Every error Home Assistant shows for an app comes from the integration's translations.
+- Fixed: a websocket's close code from the browser now reaches the app. Home Assistant ends the request as soon as
+  the browser closes, which cut the proxy off before it passed the code on, so the app always saw 1000.
+- Fixed: an empty slug is refused on the form (it would have put the panel at `/proxy-`).
+- New page, [How It Works](docs/How-It-Works.md): what Ingress Proxy does, use cases, how pages reach you and when a
+  panel appears, and the known limitations.
+
+### Repository
+
+- The tests run on a real Home Assistant 2026.12.2 with pytest, replacing the stand-in scripts: Home Assistant's own
+  flows, set-up, reauth, diagnostics, and the proxy over real HTTP and websockets, with fake apps on 127.0.0.1 and a
+  guard that fails any test reaching the network. Coverage is checked: over 95% overall (99% now) and 100% for the
+  setup form. `pytest-homeassistant-custom-component` has no build for 2026.12 yet, so the fixtures are our own.
+- `mypy --strict` with Home Assistant's own settings checks every file of the integration.
+- New test tools, pinned exactly in `requirements_test.txt`: Home Assistant 2026.12.2 and its frontend, pytest 9.2.0,
+  pytest-asyncio 1.5.0, coverage 7.18.0 and mypy 2.4.1. None has telemetry ([Privacy](docs/Privacy.md#telemetry)).
+- `quality_scale.yaml` lists every rule; `manifest.json` declares `"quality_scale": "platinum"`.
+
 ## 2026.12.12
 
 Security maintenance. Ingress Proxy itself depends on nothing outside Home Assistant, and none of its code was
