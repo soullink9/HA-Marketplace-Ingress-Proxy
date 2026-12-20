@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.12.20
+
+Dependency maintenance. **Needs Home Assistant 2026.12.3 or newer**, the version it is now tested on. Ingress Proxy
+itself depends on nothing outside Home Assistant, and none of its code changed.
+
+### Repository
+
+- Tests run on Home Assistant 2026.12.3 (was 2026.12.2) with its frontend 20261125.7 (was 20261125.5).
+- mypy 2.5.0 (was 2.4.1) and ruff 0.17.8 (was 0.17.7, pinned by its new wheel hashes).
+- Gitea's jobs run in the current `python:3.14-trixie` image (new digest).
+- pytest 9.2.0, pytest-asyncio 1.5.0, coverage 7.18.0, `actions/checkout` 7.0.1, `actions/setup-python` 7.1.0, hassfest
+  and the HACS action were checked and are still the latest; their pins are unchanged.
+
 ## 2026.12.13
 
 Ingress Proxy now meets the Platinum tier of Home Assistant's
